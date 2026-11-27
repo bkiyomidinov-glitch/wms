@@ -41,3 +41,8 @@ class DomainValidationError(DomainError):
 class InsufficientStockError(DomainError):
     status_code = 400
     code = "INSUFFICIENT_STOCK"
+
+
+class BadRequestError(DomainError):
+    status_code = 400
+    code = "BAD_REQUEST"

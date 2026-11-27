@@ -53,3 +53,18 @@ def require_roles(*roles: UserRole) -> Callable[[User], User]:
         return current_user
 
     return _guard
+
+
+def require_permission(perm: str, *, allow_director: bool = False) -> Callable[[User], User]:
+    async def _guard(current_user: User = Depends(get_current_user)) -> User:
+        if current_user.role == UserRole.SUPER_ADMIN.value:
+            return current_user
+        if allow_director and current_user.role == UserRole.DIRECTOR.value:
+            return current_user
+        if current_user.has_permission(perm):
+            return current_user
+        raise PermissionDeniedError(
+            f"Недостаточно прав для выполнения действия ({perm})"
+        )
+
+    return _guard

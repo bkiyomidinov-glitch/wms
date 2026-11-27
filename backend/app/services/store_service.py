@@ -21,13 +21,12 @@ async def list_stores(db: AsyncSession, *, include_inactive: bool = False, actor
         stmt = stmt.where(Store.is_active.is_(True))
 
     if actor and actor.role not in ("SUPER_ADMIN", "DIRECTOR"):
-        accessible_ids: list[UUID] = []
-        if hasattr(actor, "stores") and actor.stores:
-            accessible_ids.extend([s.id for s in actor.stores])
-        if actor.store_id and actor.store_id not in accessible_ids:
-            accessible_ids.append(actor.store_id)
-        if accessible_ids:
-            stmt = stmt.where(Store.id.in_(accessible_ids))
+        from app.services.production.common import get_accessible_store_ids
+
+        accessible_ids = get_accessible_store_ids(actor)
+        if not accessible_ids:
+            return []
+        stmt = stmt.where(Store.id.in_(accessible_ids))
 
     result = await db.execute(stmt)
     return list(result.scalars().all())
@@ -160,128 +159,91 @@ async def delete_store(
 
 
 async def get_stores_inventory_summary(db: AsyncSession, *, actor: User) -> list[dict[str, Any]]:
-    """Returns accessible stores with product counts, total stock, and items breakdown."""
-    stores = await list_stores(db, include_inactive=False, actor=actor)
-    if not stores:
-        return []
-
-    store_ids = [s.id for s in stores]
-
-    # 1. Fetch latest balance for each (store_id, product_id)
-    balance_query = text("""
-        SELECT DISTINCT ON (store_id, product_id)
-            store_id,
-            product_id,
-            balance_after_store,
-            performed_at
-        FROM inventory_transactions
-        WHERE store_id = ANY(:sids)
-        ORDER BY store_id, product_id, performed_at DESC, created_at DESC;
-    """)
-    balances = (await db.execute(balance_query, {"sids": store_ids})).mappings().all()
-
-    # Map of (store_id, product_id) -> {balance, last_at}
-    latest_balances: dict[tuple[UUID, UUID], dict[str, Any]] = {
-        (b["store_id"], b["product_id"]): {
-            "balance": int(b["balance_after_store"]),
-            "last_at": b["performed_at"].isoformat() if b["performed_at"] else None,
-        }
-        for b in balances
-    }
-
-    # Count operations per (store_id, product_id)
-    ops_query = text("""
-        SELECT store_id, product_id, count(*) as op_count
-        FROM inventory_transactions
-        WHERE store_id = ANY(:sids)
-        GROUP BY store_id, product_id;
-    """)
-    ops_counts = {
-        (o["store_id"], o["product_id"]): int(o["op_count"])
-        for o in (await db.execute(ops_query, {"sids": store_ids})).mappings().all()
-    }
-
-    # 2. Fetch all products
-    prods_res = await db.execute(select(Product).where(Product.is_active.is_(True)).order_by(Product.name.asc()))
-    products = list(prods_res.scalars().all())
-    prod_map = {p.id: p for p in products}
-
-    # 3. Build per-store summary
-    summary_list = []
-    for store in stores:
-        store_products = []
-        total_store_stock = 0
-
-        for prod_id, prod in prod_map.items():
-            info = latest_balances.get((store.id, prod_id))
-            bal = info["balance"] if info else 0
-            if bal > 0 or info is not None:
-                op_count = ops_counts.get((store.id, prod_id), 0)
-                store_products.append({
-                    "product_id": str(prod.id),
-                    "barcode": prod.barcode,
-                    "name": prod.name,
-                    "sku": prod.sku,
-                    "category_name": prod.category.name if prod.category else "Без категории",
-                    "base_unit_name": prod.base_unit.name,
-                    "current_store_stock": bal,
-                    "configured_attributes": prod.configured_attributes or [],
-                    "last_operation_at": info["last_at"] if info else None,
-                    "operations_count": op_count,
-                })
-                total_store_stock += bal
-
-        # Sort store products by stock desc, then name asc
-        store_products.sort(key=lambda x: (-x["current_store_stock"], x["name"]))
-
-        summary_list.append({
-            "id": str(store.id),
-            "name": store.name,
-            "code": store.code,
-            "address": store.address,
-            "is_active": store.is_active,
-            "products_count": len([p for p in store_products if p["current_store_stock"] > 0]),
-            "total_stock": total_store_stock,
-            "products": store_products,
-        })
-
-    return summary_list
+    """Единая агрегация остатков доступных складов исключительно по активным паспортам партий."""
+    from app.services.production.stock_query_service import get_stores_overview_summary
+    return await get_stores_overview_summary(db, actor=actor)
 
 
-async def list_store_movements(db: AsyncSession, *, limit: int = 500) -> list[dict[str, Any]]:
-    """Legacy helper for flat overview; provides historical snapshot balances."""
-    tx_res = await db.execute(
-        select(InventoryTransaction)
-        .order_by(InventoryTransaction.performed_at.desc(), InventoryTransaction.created_at.desc())
-        .limit(limit)
-    )
-    txs = list(tx_res.scalars().all())
+async def list_store_movements(
+    db: AsyncSession, *, limit: int = 500, actor: User | None = None
+) -> list[dict[str, Any]]:
+    """Единая лента движений партий исключительно из passport_events."""
+    from app.services.production.stock_query_service import get_movements_feed
+    return await get_movements_feed(db, limit=limit, actor=actor)
 
-    rows: list[dict[str, Any]] = []
-    for tx in txs:
-        rows.append(
-            {
-                "id": str(tx.id),
-                "store_id": str(tx.store_id) if tx.store_id else None,
-                "store_name": tx.store.name if tx.store else "Основной склад",
-                "store_code": tx.store.code if tx.store else None,
-                "product_id": str(tx.product_id),
-                "barcode": tx.product.barcode,
-                "product_name": tx.product.name,
-                "tx_type": tx.tx_type,
-                "counterparty_name": tx.counterparty_name,
-                "quantity_entered": int(round(tx.quantity_entered)),
-                "unit_name": tx.unit.name,
-                "balance_before_store": int(tx.balance_before_store),
-                "balance_after_store": int(tx.balance_after_store),
-                "current_store_stock": int(tx.balance_after_store),
-                "base_unit_name": tx.product.base_unit.name,
-                "performed_at": tx.performed_at.isoformat(),
-                "performed_by_name": tx.performed_by.full_name,
-                "performed_by_role": tx.performed_by.role,
-                "custom_attributes": tx.custom_attributes or {},
-                "notes": tx.notes,
-            }
+
+async def get_store_product_passports(
+    db: AsyncSession, *, store_id: UUID, product_id: UUID, actor: User
+) -> list[Any]:
+    """
+    Возвращает активные паспорта товара на складе, отсортированные от самой ранней к самой новой:
+    1. production_date ASC
+    2. arrived_at_store_at ASC
+    3. passport_code ASC
+    С флагом is_recommended_first: true у первой партии в рамках каждого состояния.
+    """
+    if not actor.has_store_access(store_id):
+        raise PermissionDeniedError("Нет доступа к указанному складу")
+    from sqlalchemy.orm import selectinload
+    from app.domain.enums import PassportStatus
+    from app.models.passport import Passport
+    from app.models.product import Product
+    from app.schemas.passport import EarlierPassportBrief, PassportRead, PriorityHintRead
+    from app.services.production.common import serialize_passport
+
+    stmt = (
+        select(Passport)
+        .where(
+            Passport.current_store_id == store_id,
+            Passport.product_id == product_id,
+            Passport.status.in_([PassportStatus.IN_STOCK.value, PassportStatus.IN_PRODUCTION.value]),
+            Passport.current_qty > Decimal("0.000"),
         )
+        .options(
+            selectinload(Passport.product).selectinload(Product.base_unit),
+            selectinload(Passport.current_store),
+            selectinload(Passport.pending_target_store),
+            selectinload(Passport.created_by),
+            selectinload(Passport.parent_passport),
+            selectinload(Passport.events),
+            selectinload(Passport.processing_act),
+        )
+        .order_by(
+            Passport.production_date.asc(),
+            Passport.arrived_at_store_at.asc(),
+            Passport.passport_code.asc(),
+        )
+    )
+    res = await db.execute(stmt)
+    batches = list(res.scalars().all())
 
-    return rows
+    earliest_by_state: dict[str, Passport] = {}
+    for b in batches:
+        st = b.current_state or "Базовое"
+        if st not in earliest_by_state:
+            earliest_by_state[st] = b
+
+    results: list[PassportRead] = []
+    for b in batches:
+        st = b.current_state or "Базовое"
+        earliest = earliest_by_state[st]
+        if earliest.id == b.id:
+            hint = PriorityHintRead(is_recommended_first=True, earlier_passport=None)
+        else:
+            earliest_prod = earliest.product
+            unit = earliest_prod.base_unit.name if (earliest_prod and getattr(earliest_prod, "base_unit", None)) else "кг"
+            arrived = getattr(earliest, "arrived_at_store_at", None) or earliest.created_at
+            earlier_brief = EarlierPassportBrief(
+                id=earliest.id,
+                passport_code=earliest.passport_code,
+                current_qty=earliest.current_qty,
+                unit=unit,
+                production_date=earliest.production_date,
+                arrived_at=arrived,
+                state=earliest.current_state,
+            )
+            hint = PriorityHintRead(is_recommended_first=False, earlier_passport=earlier_brief)
+
+        results.append(serialize_passport(b, priority_hint=hint))
+
+    return results

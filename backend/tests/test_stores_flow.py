@@ -7,32 +7,36 @@ from tests.conftest import login_as
 async def test_stores_crud_and_user_binding(client: AsyncClient):
     auth_headers = await login_as(client, "admin", "Admin123!")
 
-    # 1. List stores (seeded)
+    # 1. List stores (seeded: 4 production stores)
     resp = await client.get("/api/v1/stores", headers=auth_headers)
     assert resp.status_code == 200
     stores = resp.json()
-    assert len(stores) >= 3
+    assert len(stores) == 4
     store_names = [s["name"] for s in stores]
-    assert "Центральный склад" in store_names
+    assert "ССП (Склад сырой продукции)" in store_names
+    assert "Склад сырья" in store_names
+    assert "Обвалка" in store_names
+    assert "СГП" in store_names
 
     # 2. Check /auth/me has store_name
     me_resp = await client.get("/api/v1/auth/me", headers=auth_headers)
     assert me_resp.status_code == 200
     me = me_resp.json()
-    assert me["store_name"] == "Центральный склад"
+    assert me["store_name"] == "ССП (Склад сырой продукции)"
     assert me["store_id"] is not None
 
     # 3. Create a new store
     new_store_payload = {
-        "name": "Склад тары и упаковки",
-        "code": "WH-PACK",
+        "name": "Тестовый буфер",
+        "code": "WH-TEST",
+        "store_type": "INTERMEDIATE_WAREHOUSE",
         "address": "г. Душанбе, ул. Борбад 10",
         "is_active": True,
     }
     create_resp = await client.post("/api/v1/stores", json=new_store_payload, headers=auth_headers)
     assert create_resp.status_code == 201
     created_store = create_resp.json()
-    assert created_store["name"] == "Склад тары и упаковки"
+    assert created_store["name"] == "Тестовый буфер"
 
     # 4. Create user with store_id
     user_payload = {

@@ -4,11 +4,17 @@
 __pycache__/
 *.py[cod]
 *.sqlite3
+*.db
 .venv/
+.venv-312/
 venv/
+.pgdata/
+.pgdata_local/
 node_modules/
 frontend/node_modules/
+frontend/package-lock.json
 backend/.venv/
+backend/.venv-312/
 frontend/dist/
 backend/.pytest_cache/
 .pytest_cache/

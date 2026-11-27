@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { AlertCircle, Lock, Warehouse } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -8,6 +9,7 @@ import { ApiError } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 
 export function LoginPage() {
+  const navigate = useNavigate();
   const { login } = useAuth();
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
@@ -20,6 +22,7 @@ export function LoginPage() {
     setLoading(true);
     try {
       await login(username.trim(), password);
+      navigate("/terminal", { replace: true });
     } catch (err) {
       if (err instanceof ApiError) {
         setError(err.message);
@@ -84,7 +87,7 @@ export function LoginPage() {
             <Button
               type="submit"
               size="lg"
-              className="w-full h-11 mt-2 bg-[#DC2626] hover:bg-[#B91C1C] text-white font-medium"
+              className="w-full h-11 mt-2 bg-[#DC2626] hover:bg-[#B91C1C] text-white font-medium cursor-pointer"
               disabled={loading}
             >
               <Lock className="h-4 w-4" />

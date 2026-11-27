@@ -333,11 +333,11 @@ export function ProductsCatalogPage() {
               Карточки номенклатуры, базовые единицы измерения и настройка атрибутов операций
             </p>
           </div>
-          <div className="flex flex-wrap items-center gap-3">
-            <div className="relative w-72">
+          <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2.5 sm:gap-3 w-full sm:w-auto">
+            <div className="relative w-full sm:w-72">
               <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
               <Input
-                className="h-10 pl-9 border-slate-200 focus-visible:ring-slate-900 focus-visible:border-slate-900 text-sm"
+                className="h-11 sm:h-10 pl-9 border-slate-200 focus-visible:ring-slate-900 focus-visible:border-slate-900 text-base md:text-sm"
                 placeholder="Поиск по названию или коду..."
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
@@ -345,7 +345,7 @@ export function ProductsCatalogPage() {
             </div>
             <Button
               type="button"
-              className="bg-[#7F1D1D] hover:bg-[#991B1B] text-white shadow-xs font-semibold px-4 cursor-pointer"
+              className="h-11 sm:h-10 w-full sm:w-auto bg-[#7F1D1D] hover:bg-[#991B1B] text-white shadow-xs font-semibold px-4 cursor-pointer"
               onClick={handleOpenCreateModal}
             >
               <Plus className="h-4 w-4" />
@@ -355,6 +355,86 @@ export function ProductsCatalogPage() {
         </CardHeader>
 
         <CardContent className="p-0">
+          {/* Mobile Cards (< 768px) */}
+          <div className="md:hidden divide-y divide-slate-100">
+            {isLoading ? (
+              <div className="p-8 text-center text-sm text-slate-500">
+                Загрузка справочника товаров...
+              </div>
+            ) : products.length === 0 ? (
+              <div className="p-8 text-center text-sm text-slate-500">
+                В справочнике пока нет товаров
+              </div>
+            ) : (
+              products.map((p) => {
+                const attrs = p.configured_attributes || [];
+                return (
+                  <div key={p.id} className="p-4 space-y-2.5">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="font-bold text-sm text-slate-900 break-words">
+                          {p.name}
+                        </div>
+                        <div className="text-xs font-mono text-slate-500 mt-0.5">
+                          ШК: {p.barcode} • {p.base_unit?.name || "шт"}
+                        </div>
+                      </div>
+                      <Badge variant={p.is_active ? "inbound" : "default"} className="shrink-0">
+                        {p.is_active ? "Активен" : "Скрыт"}
+                      </Badge>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs text-slate-500">
+                        Общий остаток:{" "}
+                        <strong className="font-mono text-slate-900">{p.stock_display}</strong>
+                      </span>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => handleOpenEditModal(p)}
+                          className="h-9 px-2.5 text-slate-600"
+                        >
+                          <Pencil className="h-4 w-4" />
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          className="h-9 px-2.5 text-slate-400 hover:text-rose-600"
+                          onClick={() => {
+                            if (confirm(`Удалить товар «${p.name}»?`)) {
+                              deleteMutation.mutate(p.id);
+                            }
+                          }}
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </Button>
+                      </div>
+                    </div>
+
+                    {attrs.length > 0 && (
+                      <div className="flex flex-wrap gap-1 pt-1">
+                        {attrs.map((attr) => (
+                          <span
+                            key={attr.key || attr.id}
+                            className="inline-flex items-center gap-1 rounded bg-slate-100 border border-slate-200 px-2 py-0.5 text-[11px] text-slate-700"
+                          >
+                            {attr.label}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                );
+              })
+            )}
+          </div>
+
+          {/* Desktop Table (>= 768px) */}
+          <div className="hidden md:block">
           <Table>
             <TableHeader>
               <TableRow>
@@ -456,6 +536,7 @@ export function ProductsCatalogPage() {
               )}
             </TableBody>
           </Table>
+          </div>
         </CardContent>
       </Card>
 

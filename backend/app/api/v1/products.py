@@ -7,10 +7,9 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_client_ip, get_current_user, require_roles
+from app.api.deps import get_client_ip, get_current_user, require_permission
 from app.core.exceptions import NotFoundError
 from app.db.session import get_db
-from app.domain.enums import UserRole
 from app.models.product import Product, ProductAllowedUnit
 from app.models.unit import UnitOfMeasure
 from app.models.user import User
@@ -57,9 +56,7 @@ async def create_product(
     payload: ProductCreate,
     request: Request,
     db: AsyncSession = Depends(get_db),
-    actor: User = Depends(
-        require_roles(UserRole.SUPER_ADMIN, UserRole.DIRECTOR, UserRole.MANAGER)
-    ),
+    actor: User = Depends(require_permission("can_manage_products")),
 ) -> ProductRead:
     return await product_service.create_product(
         db, actor=actor, payload=payload, ip_address=get_client_ip(request)
@@ -72,9 +69,7 @@ async def update_product(
     payload: ProductUpdate,
     request: Request,
     db: AsyncSession = Depends(get_db),
-    actor: User = Depends(
-        require_roles(UserRole.SUPER_ADMIN, UserRole.DIRECTOR, UserRole.MANAGER)
-    ),
+    actor: User = Depends(require_permission("can_manage_products")),
 ) -> ProductRead:
     return await product_service.update_product(
         db, actor=actor, product_id=product_id, payload=payload, ip_address=get_client_ip(request)
@@ -86,9 +81,7 @@ async def delete_product(
     product_id: UUID,
     request: Request,
     db: AsyncSession = Depends(get_db),
-    actor: User = Depends(
-        require_roles(UserRole.SUPER_ADMIN, UserRole.DIRECTOR, UserRole.MANAGER)
-    ),
+    actor: User = Depends(require_permission("can_manage_products")),
 ) -> None:
     await product_service.delete_product(
         db, actor=actor, product_id=product_id, ip_address=get_client_ip(request)
@@ -112,7 +105,7 @@ async def add_unit_to_product(
     product_id: UUID,
     payload: QuickUnitLinkInput,
     db: AsyncSession = Depends(get_db),
-    _: User = Depends(get_current_user),
+    _: User = Depends(require_permission("can_manage_products")),
 ) -> QuickUnitLinkResponse:
     prod_res = await db.execute(select(Product).where(Product.id == product_id))
     product = prod_res.scalar_one_or_none()

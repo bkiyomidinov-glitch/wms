@@ -3,7 +3,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Query, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_client_ip, get_current_user, require_roles
+from app.api.deps import get_client_ip, get_current_user, require_permission, require_roles
 from app.db.session import get_db
 from app.domain.enums import AttributeTargetType, UserRole
 from app.models.attribute import AttributeDefinition
@@ -35,7 +35,7 @@ async def create_unit(
     payload: UnitCreate,
     request: Request,
     db: AsyncSession = Depends(get_db),
-    actor: User = Depends(require_roles(UserRole.SUPER_ADMIN, UserRole.DIRECTOR)),
+    actor: User = Depends(require_permission("can_manage_products")),
 ) -> UnitOfMeasure:
     return await constructor_service.create_unit(
         db, actor=actor, payload=payload, ip_address=get_client_ip(request)
@@ -48,7 +48,7 @@ async def update_unit(
     payload: UnitUpdate,
     request: Request,
     db: AsyncSession = Depends(get_db),
-    actor: User = Depends(require_roles(UserRole.SUPER_ADMIN, UserRole.DIRECTOR)),
+    actor: User = Depends(require_permission("can_manage_products")),
 ) -> UnitOfMeasure:
     return await constructor_service.update_unit(
         db, actor=actor, unit_id=unit_id, payload=payload, ip_address=get_client_ip(request)

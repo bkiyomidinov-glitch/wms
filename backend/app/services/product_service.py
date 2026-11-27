@@ -1,13 +1,16 @@
+from datetime import datetime, timezone
 from decimal import Decimal
 from typing import Any
+import uuid
 from uuid import UUID
 
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import ConflictError, DomainValidationError, NotFoundError
-from app.domain.enums import AttributeTargetType
+from app.domain.enums import AttributeTargetType, PassportEventType, PassportStatus, StoreType
 from app.models.category import Category
+from app.models.passport import Passport, PassportEvent
 from app.models.product import Product, ProductAllowedUnit
 from app.models.store import Store
 from app.models.transaction import InventoryTransaction
@@ -16,6 +19,8 @@ from app.models.user import User
 from app.schemas.product import AllowedUnitInput, ProductCreate, ProductRead, ProductUpdate
 from app.services.audit_service import record_audit
 from app.services.dynamic_validator import validate_dynamic_attributes
+from app.services.production.common import calc_store_product_balance
+from app.services.production.receipt_service import generate_next_root_code
 
 
 def format_quantity(value: Decimal) -> str:
@@ -28,14 +33,19 @@ def format_quantity(value: Decimal) -> str:
 
 
 def serialize_product(product: Product) -> ProductRead:
-    """Serialize Product ORM instance with dual-unit stock representation (strict integer base stock)."""
+    """Serialize Product ORM instance with dual-unit stock representation (strict integer base stock for piece units)."""
     base_label = product.base_unit.plural_name or product.base_unit.name
-    int_stock = Decimal(int(round(product.current_stock_base)))
-    base_str = f"{int(int_stock)} {base_label}"
+    if product.base_unit and product.base_unit.code == "pcs":
+        int_stock = Decimal(int(round(product.current_stock_base)))
+        base_str = f"{int(int_stock)} {base_label}"
+        stock_val = int_stock
+    else:
+        stock_val = product.current_stock_base
+        base_str = f"{format_quantity(stock_val)} {base_label}"
 
     secondary_calc: Decimal | None = None
     if product.secondary_unit and product.conversion_factor:
-        secondary_calc = (int_stock * product.conversion_factor).quantize(
+        secondary_calc = (stock_val * product.conversion_factor).quantize(
             Decimal("0.0001")
         )
         sec_label = product.secondary_unit.plural_name or product.secondary_unit.name
@@ -44,7 +54,7 @@ def serialize_product(product: Product) -> ProductRead:
         stock_display = base_str
 
     data = ProductRead.model_validate(product)
-    data.current_stock_base = int_stock
+    data.current_stock_base = stock_val
     data.secondary_stock_calculated = secondary_calc
     data.stock_display = stock_display
     return data
@@ -96,6 +106,24 @@ def _build_allowed_units(
     ]
 
 
+async def _load_passport_stocks(db: AsyncSession, product_ids: list[UUID] | None = None) -> dict[UUID, Decimal]:
+    stmt = (
+        select(Passport.product_id, func.coalesce(func.sum(Passport.current_qty), 0))
+        .where(
+            Passport.status.in_([
+                PassportStatus.IN_STOCK.value,
+                PassportStatus.IN_PRODUCTION.value,
+            ]),
+            Passport.current_qty > 0,
+        )
+        .group_by(Passport.product_id)
+    )
+    if product_ids:
+        stmt = stmt.where(Passport.product_id.in_(product_ids))
+    res = await db.execute(stmt)
+    return {row[0]: Decimal(str(row[1])) for row in res.all()}
+
+
 async def list_products(
     db: AsyncSession,
     *,
@@ -116,7 +144,11 @@ async def list_products(
             )
         )
     result = await db.execute(stmt)
-    return [serialize_product(p) for p in result.scalars().all()]
+    products = list(result.scalars().all())
+    stocks = await _load_passport_stocks(db, [p.id for p in products])
+    for p in products:
+        p.current_stock_base = stocks.get(p.id, Decimal("0.0000"))
+    return [serialize_product(p) for p in products]
 
 
 async def get_product_by_barcode(db: AsyncSession, *, barcode: str) -> ProductRead:
@@ -127,6 +159,8 @@ async def get_product_by_barcode(db: AsyncSession, *, barcode: str) -> ProductRe
     product = result.scalar_one_or_none()
     if not product:
         raise NotFoundError(f"Товар со штрихкодом «{cleaned}» не найден в справочнике")
+    stocks = await _load_passport_stocks(db, [product.id])
+    product.current_stock_base = stocks.get(product.id, Decimal("0.0000"))
     return serialize_product(product)
 
 
@@ -135,6 +169,8 @@ async def get_product_by_id(db: AsyncSession, *, product_id: UUID) -> ProductRea
     product = result.scalar_one_or_none()
     if not product:
         raise NotFoundError("Товар не найден")
+    stocks = await _load_passport_stocks(db, [product.id])
+    product.current_stock_base = stocks.get(product.id, Decimal("0.0000"))
     return serialize_product(product)
 
 
@@ -211,6 +247,83 @@ async def create_product(
     )
     for row in allowed_rows:
         db.add(row)
+
+    # Автоматическое создание паспорта партии на ССП при наличии начального остатка
+    if payload.initial_stock_base > Decimal("0"):
+        ssp_res = await db.execute(
+            select(Store).where(
+                Store.store_type == StoreType.SSP_RAW.value, Store.is_active.is_(True)
+            ).order_by(Store.code.asc())
+        )
+        ssp_store = ssp_res.scalars().first()
+        if not ssp_store:
+            fallback_res = await db.execute(
+                select(Store).where(Store.is_active.is_(True)).order_by(Store.code.asc())
+            )
+            ssp_store = fallback_res.scalars().first()
+
+        if ssp_store:
+            code = await generate_next_root_code(db)
+            qr_payload = f"PKZ:{code}"
+            now_utc = datetime.now(timezone.utc)
+            balance_before = await calc_store_product_balance(db, ssp_store.id, product.id)
+            balance_after = balance_before + payload.initial_stock_base
+
+            passport_id = uuid.uuid4()
+            passport = Passport(
+                id=passport_id,
+                passport_code=code,
+                lineage_path=code,
+                qr_payload=qr_payload,
+                root_passport_id=passport_id,
+                parent_passport_id=None,
+                processing_act_id=None,
+                child_seq=0,
+                product_id=product.id,
+                batch_number=f"INIT-{now_utc.strftime('%Y%m%d')}",
+                production_date=now_utc.date(),
+                current_state="Охлажденное",
+                current_product_type="Сырье пром.",
+                initial_qty=payload.initial_stock_base,
+                current_qty=payload.initial_stock_base,
+                current_store_id=ssp_store.id,
+                pending_target_store_id=None,
+                current_storage_responsible=actor.full_name or "Администратор",
+                status=PassportStatus.IN_STOCK.value,
+                custom_attributes={},
+                created_by_operator_id=actor.id,
+                created_at=now_utc,
+                updated_at=now_utc,
+            )
+            db.add(passport)
+            await db.flush()
+
+            event = PassportEvent(
+                passport_id=passport.id,
+                event_type=PassportEventType.INITIAL_RECEIPT.value,
+                state_snapshot="Охлажденное",
+                product_type_snapshot="Сырье пром.",
+                product_name_snapshot=product.name,
+                barcode_qr_snapshot=f"{product.barcode} / {qr_payload}",
+                qty_snapshot=payload.initial_stock_base,
+                qty_delta=Decimal("0.000"),
+                batch_number_snapshot=passport.batch_number,
+                production_date_snapshot=passport.production_date,
+                storage_responsible_snapshot=passport.current_storage_responsible,
+                registered_at=now_utc,
+                operator_id=actor.id,
+                operator_name_snapshot=actor.full_name,
+                to_location_name=ssp_store.name,
+                to_store_id=ssp_store.id,
+                from_location_name="Первичный ввод остатка",
+                from_store_id=None,
+                balance_before_store=balance_before,
+                balance_after_store=balance_after,
+                state_changed_from=None,
+                notes="Начальный остаток при создании карточки товара",
+                custom_attributes={},
+            )
+            db.add(event)
 
     await record_audit(
         db,
@@ -385,15 +498,18 @@ async def get_product_stock_by_store(
     )
     stores = list(stores_res.scalars().all())
 
-    tx_res = await db.execute(
-        select(InventoryTransaction).where(InventoryTransaction.product_id == product_id)
+    # Fetch active passports for this product across all stores
+    p_res = await db.execute(
+        select(Passport).where(
+            Passport.product_id == product_id,
+            Passport.status.in_([PassportStatus.IN_STOCK.value, PassportStatus.IN_PRODUCTION.value]),
+            Passport.current_qty > 0,
+        )
     )
-    all_txs = list(tx_res.scalars().all())
-
-    # Group transactions by store_id
-    store_tx_map: dict[UUID | None, list[InventoryTransaction]] = {}
-    for tx in all_txs:
-        store_tx_map.setdefault(tx.store_id, []).append(tx)
+    all_passports = list(p_res.scalars().all())
+    store_passport_map: dict[UUID, list[Passport]] = {}
+    for p in all_passports:
+        store_passport_map.setdefault(p.current_store_id, []).append(p)
 
     base_label = product.base_unit.plural_name or product.base_unit.name
     sec_label = (
@@ -402,33 +518,11 @@ async def get_product_stock_by_store(
         else None
     )
 
-    primary_store = next(
-        (s for s in stores if s.code == "WH-MAIN" or "центр" in s.name.lower()),
-        stores[0] if stores else None,
-    )
-
-    store_nets: dict[UUID, Decimal] = {}
-    for store in stores:
-        txs = store_tx_map.get(store.id, [])
-        net = Decimal("0.0000")
-        for tx in txs:
-            if tx.tx_type == "INBOUND":
-                net += tx.quantity_base_calculated
-            elif tx.tx_type == "OUTBOUND":
-                net -= tx.quantity_base_calculated
-        store_nets[store.id] = net
-
     breakdown = []
     for store in stores:
-        txs = store_tx_map.get(store.id, [])
-        if primary_store and store.id == primary_store.id:
-            other_nets = sum(
-                (net for sid, net in store_nets.items() if sid != store.id),
-                Decimal("0"),
-            )
-            stock_base = Decimal(max(0, int(round(product.current_stock_base - other_nets))))
-        else:
-            stock_base = Decimal(max(0, int(round(store_nets[store.id]))))
+        p_list = store_passport_map.get(store.id, [])
+        p_net = sum((p.current_qty for p in p_list), Decimal("0"))
+        stock_base = Decimal(int(round(p_net))) if product.base_unit and product.base_unit.code == "pcs" else p_net
 
         secondary_calc: Decimal | None = None
         if product.secondary_unit and product.conversion_factor:
@@ -437,7 +531,7 @@ async def get_product_stock_by_store(
         else:
             stock_display = f"{int(stock_base)} {base_label}"
 
-        last_tx = max((tx.performed_at for tx in txs), default=None) if txs else None
+        last_passport = max((p.created_at for p in p_list), default=None) if p_list else None
 
         breakdown.append(
             {
@@ -445,11 +539,11 @@ async def get_product_stock_by_store(
                 "store_name": store.name,
                 "store_code": store.code,
                 "store_address": store.address,
-                "stock_base": int(stock_base),
+                "stock_base": int(round(stock_base)) if product.base_unit and product.base_unit.code == "pcs" else float(stock_base),
                 "stock_secondary": float(secondary_calc) if secondary_calc is not None else None,
                 "stock_display": stock_display,
-                "operations_count": len(txs),
-                "last_operation_at": last_tx.isoformat() if last_tx else None,
+                "operations_count": len(p_list),
+                "last_operation_at": last_passport.isoformat() if last_passport else None,
             }
         )
 

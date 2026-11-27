@@ -1,4 +1,5 @@
 from pydantic import BaseModel, Field
+from app.schemas.store import StoreRead
 
 
 class LoginRequest(BaseModel):
@@ -19,6 +20,7 @@ class UserSummary(BaseModel):
     store_id: str | None = None
     store_name: str | None = None
     store_ids: list[str] = Field(default_factory=list)
+    stores: list[StoreRead] = Field(default_factory=list)
     permissions: dict[str, bool] = Field(default_factory=dict)
     is_active: bool
 

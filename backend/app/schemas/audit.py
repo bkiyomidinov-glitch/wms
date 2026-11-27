@@ -28,3 +28,36 @@ class AuditLogRead(BaseModel):
     ip_address: str | None
     created_at: datetime
     user: AuditUserSummary | None = None
+
+
+class HumanHistoryItemDetails(BaseModel):
+    date_time: str
+    store: str
+    action: str
+    passport_code: str | None = None
+    product_name: str | None = None
+    qty: str | None = None
+    state: str | None = None
+    from_location: str | None = None
+    to_location: str | None = None
+    operator: str | None = None
+    notes: str | None = None
+
+
+class HumanHistoryItem(BaseModel):
+    id: str
+    action_type: str
+    badge_variant: str  # emerald, red, purple, blue, slate, amber
+    title: str
+    store_name: str
+    store_code: str | None = None
+    store_type: str
+    timestamp: str
+    created_at: datetime
+    details: HumanHistoryItemDetails
+
+
+class GroupedHistoryResponse(BaseModel):
+    groups: dict[str, list[HumanHistoryItem]]
+    group_titles: dict[str, str]
+    total_count: int

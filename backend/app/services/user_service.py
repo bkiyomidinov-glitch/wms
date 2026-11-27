@@ -2,6 +2,7 @@ from uuid import UUID
 
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
 from app.core.exceptions import ConflictError, NotFoundError, PermissionDeniedError
 from app.core.security import hash_password
@@ -16,6 +17,7 @@ DEFAULT_PERMISSIONS_BY_ROLE: dict[UserRole, dict[str, bool]] = {
     UserRole.SUPER_ADMIN: {
         "can_inbound": True,
         "can_outbound": True,
+        "can_process": True,
         "can_view_stock": True,
         "can_view_movements": True,
         "can_manage_products": True,
@@ -25,6 +27,7 @@ DEFAULT_PERMISSIONS_BY_ROLE: dict[UserRole, dict[str, bool]] = {
     UserRole.DIRECTOR: {
         "can_inbound": True,
         "can_outbound": True,
+        "can_process": True,
         "can_view_stock": True,
         "can_view_movements": True,
         "can_manage_products": True,
@@ -34,6 +37,7 @@ DEFAULT_PERMISSIONS_BY_ROLE: dict[UserRole, dict[str, bool]] = {
     UserRole.MANAGER: {
         "can_inbound": True,
         "can_outbound": True,
+        "can_process": True,
         "can_view_stock": True,
         "can_view_movements": True,
         "can_manage_products": True,
@@ -43,6 +47,7 @@ DEFAULT_PERMISSIONS_BY_ROLE: dict[UserRole, dict[str, bool]] = {
     UserRole.OPERATOR: {
         "can_inbound": True,
         "can_outbound": True,
+        "can_process": True,
         "can_view_stock": True,
         "can_view_movements": True,
         "can_manage_products": False,
@@ -110,10 +115,11 @@ async def create_user(
 
     # Link user_stores
     for sid in effective_store_ids:
-        await db.execute(
-            text("INSERT INTO user_stores (user_id, store_id) VALUES (:uid, :sid) ON CONFLICT DO NOTHING"),
-            {"uid": user.id, "sid": sid},
+        chk = await db.execute(
+            select(UserStore).where(UserStore.user_id == user.id, UserStore.store_id == sid)
         )
+        if not chk.scalar_one_or_none():
+            db.add(UserStore(user_id=user.id, store_id=sid))
 
     await record_audit(
         db,
@@ -133,8 +139,15 @@ async def create_user(
         ip_address=ip_address,
     )
     await db.commit()
-    await db.refresh(user)
-    return _prepare_user_read(user)
+    fresh = (
+        await db.execute(
+            select(User)
+            .where(User.id == user.id)
+            .options(selectinload(User.store), selectinload(User.stores))
+            .execution_options(populate_existing=True)
+        )
+    ).scalar_one()
+    return _prepare_user_read(fresh)
 
 
 async def update_user(
@@ -180,20 +193,22 @@ async def update_user(
         target.permissions = payload.permissions
 
     if payload.store_ids is not None:
-        target_store_ids = list(payload.store_ids)
+        target_store_ids = list(dict.fromkeys(payload.store_ids))
         target.store_id = target_store_ids[0] if target_store_ids else None
-        await db.execute(text("DELETE FROM user_stores WHERE user_id = :uid"), {"uid": target.id})
+        await db.execute(delete(UserStore).where(UserStore.user_id == target.id))
+        await db.flush()
         for sid in target_store_ids:
-            await db.execute(
-                text("INSERT INTO user_stores (user_id, store_id) VALUES (:uid, :sid) ON CONFLICT DO NOTHING"),
-                {"uid": target.id, "sid": sid},
-            )
+            db.add(UserStore(user_id=target.id, store_id=sid))
     elif payload.store_id is not None:
         target.store_id = payload.store_id
-        await db.execute(
-            text("INSERT INTO user_stores (user_id, store_id) VALUES (:uid, :sid) ON CONFLICT DO NOTHING"),
-            {"uid": target.id, "sid": payload.store_id},
+        chk = await db.execute(
+            select(UserStore).where(
+                UserStore.user_id == target.id,
+                UserStore.store_id == payload.store_id,
+            )
         )
+        if not chk.scalar_one_or_none():
+            db.add(UserStore(user_id=target.id, store_id=payload.store_id))
 
     if payload.is_active is not None:
         if target.id == actor.id and not payload.is_active:
@@ -223,5 +238,12 @@ async def update_user(
         ip_address=ip_address,
     )
     await db.commit()
-    await db.refresh(target)
-    return _prepare_user_read(target)
+    fresh = (
+        await db.execute(
+            select(User)
+            .where(User.id == target.id)
+            .options(selectinload(User.store), selectinload(User.stores))
+            .execution_options(populate_existing=True)
+        )
+    ).scalar_one()
+    return _prepare_user_read(fresh)

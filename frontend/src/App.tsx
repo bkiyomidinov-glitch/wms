@@ -1,12 +1,27 @@
-import { useEffect, useState } from "react";
+import {
+  BrowserRouter,
+  Navigate,
+  Outlet,
+  Route,
+  Routes,
+  useLocation,
+} from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { AppShell, type AppRoute } from "@/components/layout/AppShell";
+import { AppShell } from "@/components/layout/AppShell";
 import { AuthProvider, useAuth } from "@/lib/auth";
+import { AcceptGroupPage } from "@/pages/AcceptGroupPage";
 import { DirectoryPage } from "@/pages/DirectoryPage";
+import { DispatchPage } from "@/pages/DispatchPage";
 import { JournalPage } from "@/pages/JournalPage";
 import { LoginPage } from "@/pages/LoginPage";
 import { MovementsPage } from "@/pages/MovementsPage";
+import { PassportDetailPage } from "@/pages/PassportDetailPage";
+import { PendingReceiptsPage } from "@/pages/PendingReceiptsPage";
+import { ProcessBatchPage } from "@/pages/ProcessBatchPage";
+import { ReceivePage } from "@/pages/ReceivePage";
 import { TerminalPage } from "@/pages/TerminalPage";
+import { WarehouseDetailPage } from "@/pages/WarehouseDetailPage";
+import { WarehouseProductPage } from "@/pages/WarehouseProductPage";
 import { WarehousesOverviewPage } from "@/pages/WarehousesOverviewPage";
 
 const queryClient = new QueryClient({
@@ -19,75 +34,80 @@ const queryClient = new QueryClient({
   },
 });
 
-function CoreWorkspace() {
+function ProtectedWorkspace() {
   const { user, isLoading } = useAuth();
-  const [route, setRoute] = useState<AppRoute>("terminal");
-
-  useEffect(() => {
-    if (!user) return;
-    // Default to first accessible route
-    if (user.role === "SUPER_ADMIN" || user.permissions?.can_inbound || user.permissions?.can_outbound) {
-      setRoute("terminal");
-    } else if (user.permissions?.can_view_stock) {
-      setRoute("warehouses");
-    } else if (user.permissions?.can_view_movements) {
-      setRoute("movements");
-    } else {
-      setRoute("history");
-    }
-  }, [user?.id]);
+  const location = useLocation();
 
   if (isLoading) {
     return (
       <div className="min-h-screen bg-[#F8FAFC] flex items-center justify-center">
         <div className="text-sm font-medium text-[#64748B]">
-          Загрузка WMS Core...
+          Загрузка системы...
         </div>
       </div>
     );
   }
 
   if (!user) {
-    return <LoginPage />;
+    return <Navigate to="/login" state={{ from: location }} replace />;
   }
 
-  const renderPage = () => {
-    if (route === "warehouses") {
-      return <WarehousesOverviewPage />;
-    }
-    if (route === "movements") {
-      return <MovementsPage />;
-    }
-    if (route === "directory") {
-      return <DirectoryPage />;
-    }
-    if (route === "products") {
-      return <DirectoryPage initialTab="products" />;
-    }
-    if (route === "stores") {
-      return <DirectoryPage initialTab="stores" />;
-    }
-    if (route === "users") {
-      return <DirectoryPage initialTab="users" />;
-    }
-    if (route === "history") {
-      return <JournalPage />;
-    }
-    return <TerminalPage onNavigate={setRoute} />;
-  };
-
   return (
-    <AppShell activeRoute={route} onNavigate={setRoute}>
-      {renderPage()}
+    <AppShell>
+      <Outlet />
     </AppShell>
   );
+}
+
+function PublicLoginRoute() {
+  const { user, isLoading } = useAuth();
+  if (isLoading) {
+    return (
+      <div className="min-h-screen bg-[#F8FAFC] flex items-center justify-center">
+        <div className="text-sm font-medium text-[#64748B]">
+          Загрузка системы...
+        </div>
+      </div>
+    );
+  }
+  if (user) {
+    return <Navigate to="/terminal" replace />;
+  }
+  return <LoginPage />;
 }
 
 export function App() {
   return (
     <QueryClientProvider client={queryClient}>
       <AuthProvider>
-        <CoreWorkspace />
+        <BrowserRouter>
+          <Routes>
+            <Route path="/login" element={<PublicLoginRoute />} />
+            <Route element={<ProtectedWorkspace />}>
+              <Route index element={<Navigate to="/terminal" replace />} />
+              <Route path="terminal" element={<TerminalPage />} />
+              <Route path="terminal/receive" element={<ReceivePage />} />
+              <Route path="terminal/dispatch" element={<DispatchPage />} />
+              <Route path="terminal/process/:code" element={<ProcessBatchPage />} />
+              <Route path="pending" element={<PendingReceiptsPage />} />
+              <Route path="pending/accept-group/:groupId" element={<AcceptGroupPage />} />
+              <Route path="warehouses" element={<WarehousesOverviewPage />} />
+              <Route path="warehouses/:storeId" element={<WarehouseDetailPage />} />
+              <Route path="warehouses/:storeId/products/:productId" element={<WarehouseProductPage />} />
+              <Route path="passports/:code" element={<PassportDetailPage />} />
+              <Route path="movements" element={<MovementsPage />} />
+              <Route path="directory" element={<DirectoryPage initialTab="products" />} />
+              <Route path="directory/products" element={<DirectoryPage initialTab="products" />} />
+              <Route path="directory/stores" element={<DirectoryPage initialTab="stores" />} />
+              <Route path="directory/users" element={<DirectoryPage initialTab="users" />} />
+              <Route path="products" element={<DirectoryPage initialTab="products" />} />
+              <Route path="stores" element={<DirectoryPage initialTab="stores" />} />
+              <Route path="users" element={<DirectoryPage initialTab="users" />} />
+              <Route path="history" element={<JournalPage />} />
+              <Route path="*" element={<Navigate to="/terminal" replace />} />
+            </Route>
+          </Routes>
+        </BrowserRouter>
       </AuthProvider>
     </QueryClientProvider>
   );

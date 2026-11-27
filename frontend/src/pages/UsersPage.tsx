@@ -43,13 +43,14 @@ import { cn, formatDushanbeDateTime, ROLE_LABELS } from "@/lib/utils";
 import type { Store, UserRead, UserRole } from "@/types/api";
 
 const PERMISSION_ITEMS: { key: string; label: string; desc: string }[] = [
-  { key: "can_inbound", label: "Приемка товаров", desc: "Проведение прихода (INBOUND)" },
-  { key: "can_outbound", label: "Отгрузка / Списание", desc: "Проведение расхода (OUTBOUND)" },
-  { key: "can_view_stock", label: "Просмотр остатков", desc: "Доступ к вкладке «Склады»" },
-  { key: "can_view_movements", label: "Просмотр движений", desc: "Доступ к вкладке «Движение»" },
+  { key: "can_inbound", label: "Приемка товаров", desc: "Проведение прихода и подтверждение поступлений" },
+  { key: "can_outbound", label: "Отгрузка / Списание", desc: "Отправка между складами и отгрузка" },
+  { key: "can_process", label: "Переработка продукции", desc: "Разделение и переработка партий (1 → N)" },
+  { key: "can_view_stock", label: "Просмотр остатков", desc: "Доступ к разделу «Склады»" },
+  { key: "can_view_movements", label: "Просмотр движений", desc: "Доступ к разделу «Движение»" },
   { key: "can_manage_products", label: "Каталог товаров", desc: "Управление справочником товаров" },
   { key: "can_manage_stores", label: "Склады компании", desc: "Создание и редактирование складов" },
-  { key: "can_manage_users", label: "Сотрудники и права", desc: "Управление пользователями и RBAC" },
+  { key: "can_manage_users", label: "Сотрудники и права", desc: "Управление пользователями и правами" },
 ];
 
 const PRESETS: Record<string, { label: string; perms: Record<string, boolean> }> = {
@@ -58,6 +59,7 @@ const PRESETS: Record<string, { label: string; perms: Record<string, boolean> }>
     perms: {
       can_inbound: true,
       can_outbound: true,
+      can_process: true,
       can_view_stock: true,
       can_view_movements: true,
       can_manage_products: true,
@@ -70,6 +72,7 @@ const PRESETS: Record<string, { label: string; perms: Record<string, boolean> }>
     perms: {
       can_inbound: true,
       can_outbound: true,
+      can_process: true,
       can_view_stock: true,
       can_view_movements: true,
       can_manage_products: true,
@@ -82,6 +85,7 @@ const PRESETS: Record<string, { label: string; perms: Record<string, boolean> }>
     perms: {
       can_inbound: true,
       can_outbound: true,
+      can_process: true,
       can_view_stock: true,
       can_view_movements: true,
       can_manage_products: false,
@@ -94,6 +98,7 @@ const PRESETS: Record<string, { label: string; perms: Record<string, boolean> }>
     perms: {
       can_inbound: true,
       can_outbound: false,
+      can_process: false,
       can_view_stock: true,
       can_view_movements: false,
       can_manage_products: false,
@@ -106,6 +111,7 @@ const PRESETS: Record<string, { label: string; perms: Record<string, boolean> }>
     perms: {
       can_inbound: false,
       can_outbound: false,
+      can_process: false,
       can_view_stock: true,
       can_view_movements: true,
       can_manage_products: false,
@@ -130,6 +136,7 @@ export function UsersPage() {
   const [permissions, setPermissions] = useState<Record<string, boolean>>({
     can_inbound: true,
     can_outbound: true,
+    can_process: true,
     can_view_stock: true,
     can_view_movements: true,
     can_manage_products: false,
@@ -259,10 +266,10 @@ export function UsersPage() {
   return (
     <div className="space-y-6">
       <Card className="border-slate-200 shadow-xs">
-        <CardHeader className="flex flex-row items-center justify-between pb-4 border-b border-slate-100">
+        <CardHeader className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-100">
           <div>
             <CardTitle className="text-base font-semibold text-slate-900">
-              Сотрудники и матрица прав доступа (RBAC)
+              Сотрудники и права доступа
             </CardTitle>
             <p className="mt-1 text-xs text-slate-500">
               Назначение складов и детальных прав (приход, отгрузка, остатки, движения, справочники)
@@ -272,7 +279,7 @@ export function UsersPage() {
             <Button
               type="button"
               onClick={openCreate}
-              className="bg-[#8B1D1D] hover:bg-[#701717] text-white shadow-xs cursor-pointer"
+              className="h-11 sm:h-9 w-full sm:w-auto bg-[#8B1D1D] hover:bg-[#701717] text-white shadow-xs cursor-pointer"
             >
               <Plus className="h-4 w-4" />
               Добавить сотрудника
@@ -281,6 +288,78 @@ export function UsersPage() {
         </CardHeader>
 
         <CardContent className="p-0">
+          {/* Mobile Cards (< 768px) */}
+          <div className="md:hidden divide-y divide-slate-100">
+            {users.map((u) => {
+              const canEdit = allowedRoles.includes(u.role) || actor?.id === u.id;
+              const assignedStores =
+                u.stores && u.stores.length > 0 ? u.stores : u.store ? [u.store] : [];
+
+              return (
+                <div key={u.id} className="p-4 space-y-2.5">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="font-bold text-sm text-slate-900 break-words">
+                        {u.full_name}
+                      </div>
+                      <div className="flex items-center gap-2 flex-wrap mt-0.5">
+                        <span className="font-mono text-xs font-semibold text-[#8B1D1D]">
+                          {u.username}
+                        </span>
+                        <Badge
+                          variant={u.role === "SUPER_ADMIN" ? "blue" : "default"}
+                          className="text-[11px]"
+                        >
+                          {ROLE_LABELS[u.role]}
+                        </Badge>
+                      </div>
+                    </div>
+                    <Badge
+                      variant={u.is_active ? "inbound" : "danger"}
+                      className="text-[10px] shrink-0"
+                    >
+                      {u.is_active ? "Активен" : "Заблокирован"}
+                    </Badge>
+                  </div>
+
+                  {assignedStores.length > 0 && (
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      {assignedStores.map((s) => (
+                        <span
+                          key={s.id}
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium bg-slate-100 text-slate-800 border border-slate-200"
+                        >
+                          <Building2 className="h-3 w-3 text-slate-500" />
+                          {s.name}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+
+                  <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100">
+                    <span className="text-xs text-slate-500">
+                      Смена: <strong className="text-slate-700">{u.shift_name ?? "—"}</strong>
+                    </span>
+                    {canEdit && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => openEdit(u)}
+                        className="h-9 px-3 bg-slate-50 border border-slate-200 text-xs text-slate-700 hover:text-slate-900 cursor-pointer"
+                      >
+                        <UserCog className="h-3.5 w-3.5" />
+                        Изменить
+                      </Button>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Desktop Table (>= 768px) */}
+          <div className="hidden md:block">
           <Table>
             <TableHeader>
               <TableRow className="bg-slate-50/70 hover:bg-slate-50/70">
@@ -414,6 +493,7 @@ export function UsersPage() {
               })}
             </TableBody>
           </Table>
+          </div>
         </CardContent>
       </Card>
 
@@ -541,6 +621,8 @@ export function UsersPage() {
               </Label>
               <Input
                 type="password"
+                name="new-user-password"
+                autoComplete="new-password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 required={!editing}

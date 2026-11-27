@@ -7,9 +7,20 @@ from app.db.session import get_db
 from app.domain.enums import UserRole
 from app.models.audit_log import AuditLog
 from app.models.user import User
-from app.schemas.audit import AuditLogRead
+from app.schemas.audit import AuditLogRead, GroupedHistoryResponse
+from app.services import audit_service
 
 router = APIRouter(prefix="/audit-logs", tags=["Audit Logs"])
+
+
+@router.get("/my-grouped", response_model=GroupedHistoryResponse)
+@router.get("/me/grouped", response_model=GroupedHistoryResponse)
+async def get_my_grouped_history(
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> GroupedHistoryResponse:
+    """Возвращает личные действия пользователя, сгруппированные по складам и системе."""
+    return await audit_service.get_user_grouped_history(db, user=current_user)
 
 
 @router.get("/my", response_model=list[AuditLogRead])

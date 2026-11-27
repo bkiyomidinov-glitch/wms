@@ -20,9 +20,7 @@ app/core/security.py
 app/core/timezone.py
 app/db/__init__.py
 app/db/base.py
-app/db/migrate_v2.py
 app/db/seed.py
-app/db/seed_large_dataset.py
 app/db/session.py
 app/domain/__init__.py
 app/domain/enums.py
@@ -60,9 +58,16 @@ app/services/passport_service.py
 app/services/product_service.py
 app/services/store_service.py
 app/services/user_service.py
+app/services/production/__init__.py
+app/services/production/common.py
+app/services/production/processing_service.py
+app/services/production/receipt_service.py
+app/services/production/stock_query_service.py
+app/services/production/transfer_service.py
 tests/test_auth_rbac.py
 tests/test_constructor_dynamic_validation.py
-tests/test_inventory_flow.py
+tests/test_pokiza_full_audit.py
+tests/test_pokiza_production_flow.py
 tests/test_settings.py
 tests/test_stores_flow.py
 wms_core_backend.egg-info/PKG-INFO

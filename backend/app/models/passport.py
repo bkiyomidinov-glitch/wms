@@ -6,6 +6,7 @@ from decimal import Decimal
 from typing import Any
 
 from sqlalchemy import (
+    Boolean,
     Date,
     DateTime,
     ForeignKey,
@@ -13,6 +14,7 @@ from sqlalchemy import (
     Integer,
     Numeric,
     String,
+    Text,
     Uuid,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -48,6 +50,7 @@ class ProcessingAct(Base):
     output_qty: Mapped[Decimal] = mapped_column(Numeric(12, 3), nullable=False)
     loss_qty: Mapped[Decimal] = mapped_column(Numeric(12, 3), nullable=False)
     loss_percent: Mapped[Decimal] = mapped_column(Numeric(6, 2), nullable=False)
+    loss_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
     notes: Mapped[str | None] = mapped_column(String(500), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
@@ -58,6 +61,71 @@ class ProcessingAct(Base):
     store = relationship("Store", foreign_keys=[store_id], lazy="selectin")
     target_store = relationship("Store", foreign_keys=[target_store_id], lazy="selectin")
     performed_by = relationship("User", foreign_keys=[performed_by_id], lazy="selectin")
+    source_passport = relationship("Passport", foreign_keys=[source_passport_id], lazy="selectin")
+    inputs: Mapped[list["ProcessingActInput"]] = relationship(
+        "ProcessingActInput",
+        back_populates="processing_act",
+        cascade="all, delete-orphan",
+        lazy="selectin",
+    )
+
+
+class ProcessingActInput(Base):
+    """Связь входных партий для акта переработки (расширяемо под сборку N -> 1)."""
+
+    __tablename__ = "processing_act_inputs"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    processing_act_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("processing_acts.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    passport_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("passports.id", ondelete="RESTRICT"), nullable=False, index=True
+    )
+    input_qty: Mapped[Decimal] = mapped_column(Numeric(12, 3), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        nullable=False,
+    )
+
+    processing_act: Mapped[ProcessingAct] = relationship("ProcessingAct", back_populates="inputs")
+    passport = relationship("Passport", foreign_keys=[passport_id], lazy="selectin")
+
+
+class DispatchGroup(Base):
+    """Групповая отправка нескольких самостоятельных партий на один склад."""
+
+    __tablename__ = "dispatch_groups"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    group_code: Mapped[str] = mapped_column(String(32), unique=True, index=True, nullable=False)
+    from_store_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("stores.id", ondelete="RESTRICT"), nullable=False, index=True
+    )
+    to_store_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("stores.id", ondelete="RESTRICT"), nullable=False, index=True
+    )
+    created_by_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("users.id", ondelete="RESTRICT"), nullable=False, index=True
+    )
+    status: Mapped[str] = mapped_column(String(32), default="IN_TRANSIT", index=True, nullable=False)
+    comment: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        nullable=False,
+    )
+
+    from_store = relationship("Store", foreign_keys=[from_store_id], lazy="selectin")
+    to_store = relationship("Store", foreign_keys=[to_store_id], lazy="selectin")
+    created_by = relationship("User", foreign_keys=[created_by_id], lazy="selectin")
+    passports: Mapped[list["Passport"]] = relationship(
+        "Passport",
+        back_populates="dispatch_group",
+        foreign_keys="Passport.dispatch_group_id",
+        lazy="selectin",
+    )
 
 
 class Passport(Base):
@@ -77,6 +145,9 @@ class Passport(Base):
     )
     processing_act_id: Mapped[uuid.UUID | None] = mapped_column(
         Uuid, ForeignKey("processing_acts.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    dispatch_group_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("dispatch_groups.id", ondelete="SET NULL"), nullable=True, index=True
     )
     child_seq: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     product_id: Mapped[uuid.UUID] = mapped_column(
@@ -103,6 +174,12 @@ class Passport(Base):
     )
     created_by_operator_id: Mapped[uuid.UUID | None] = mapped_column(
         Uuid, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    arrived_at_store_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        nullable=False,
+        index=True,
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
@@ -153,6 +230,12 @@ class Passport(Base):
         foreign_keys=[processing_act_id],
         lazy="selectin",
     )
+    dispatch_group = relationship(
+        "DispatchGroup",
+        foreign_keys=[dispatch_group_id],
+        back_populates="passports",
+        lazy="selectin",
+    )
 
     __table_args__ = (
         Index("ix_passports_custom_attr_gin", "custom_attributes", postgresql_using="gin"),
@@ -167,6 +250,9 @@ class PassportEvent(Base):
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
     passport_id: Mapped[uuid.UUID] = mapped_column(
         Uuid, ForeignKey("passports.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    dispatch_group_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("dispatch_groups.id", ondelete="SET NULL"), nullable=True, index=True
     )
     event_type: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
 
@@ -204,6 +290,8 @@ class PassportEvent(Base):
     balance_after_store: Mapped[Decimal] = mapped_column(
         Numeric(12, 3), default=Decimal("0.000"), nullable=False
     )
+    fifo_bypassed: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    recommended_passport_code: Mapped[str | None] = mapped_column(String(64), nullable=True)
     state_changed_from: Mapped[str | None] = mapped_column(String(100), nullable=True)
     notes: Mapped[str | None] = mapped_column(String(500), nullable=True)
     custom_attributes: Mapped[dict[str, Any]] = mapped_column(

@@ -27,7 +27,7 @@ import { useAuth } from "@/lib/auth";
 import type { Store } from "@/types/api";
 
 export function StoresPage() {
-  const { hasRole } = useAuth();
+  const { user } = useAuth();
   const queryClient = useQueryClient();
 
   const [modalOpen, setModalOpen] = useState(false);
@@ -116,7 +116,8 @@ export function StoresPage() {
     });
   };
 
-  const canManage = hasRole("MANAGER", "DIRECTOR", "SUPER_ADMIN");
+  const canManage =
+    user?.role === "SUPER_ADMIN" || Boolean(user?.permissions?.can_manage_stores);
 
   return (
     <div className="space-y-5 max-w-6xl mx-auto pb-12">
@@ -136,7 +137,7 @@ export function StoresPage() {
           <Button
             type="button"
             onClick={handleOpenCreateModal}
-            className="h-9 px-4 rounded-lg bg-[#8B1D1D] hover:bg-[#701717] text-white text-xs font-medium shadow-2xs flex items-center gap-1.5 cursor-pointer transition-colors"
+            className="h-11 sm:h-9 w-full sm:w-auto px-4 rounded-xl sm:rounded-lg bg-[#8B1D1D] hover:bg-[#701717] text-white text-xs font-medium shadow-2xs flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
           >
             <Plus className="h-4 w-4" />
             <span>Добавить склад</span>
@@ -144,8 +145,75 @@ export function StoresPage() {
         )}
       </div>
 
-      {/* Clean Directory Table */}
-      <div className="bg-white border border-slate-200/80 rounded-xl shadow-xs overflow-hidden">
+      {/* Mobile Cards (< 768px) */}
+      <div className="md:hidden bg-white border border-slate-200/80 rounded-2xl shadow-xs divide-y divide-slate-100 overflow-hidden">
+        {isLoading ? (
+          <div className="p-8 text-center text-xs text-slate-400">
+            Загрузка справочника складов...
+          </div>
+        ) : stores.length === 0 ? (
+          <div className="p-8 text-center text-xs text-slate-500">
+            Склады ещё не добавлены
+          </div>
+        ) : (
+          stores.map((store) => (
+            <div key={store.id} className="p-4 space-y-2.5">
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="font-mono text-xs font-semibold px-2 py-0.5 rounded bg-slate-100 border border-slate-200 text-slate-600">
+                      {store.code || "—"}
+                    </span>
+                    <span className="text-sm font-bold text-slate-900">{store.name}</span>
+                  </div>
+                  <div className="flex items-center gap-1.5 text-xs text-slate-500 mt-1">
+                    <MapPin className="h-3.5 w-3.5 text-slate-400 shrink-0" />
+                    <span className="break-words">{store.address || "Адрес не указан"}</span>
+                  </div>
+                </div>
+                {store.is_active ? (
+                  <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium bg-emerald-50 text-emerald-700 border border-emerald-200 shrink-0">
+                    Активен
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium bg-slate-100 text-slate-600 border border-slate-200 shrink-0">
+                    Отключен
+                  </span>
+                )}
+              </div>
+
+              {canManage && (
+                <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+                  <button
+                    type="button"
+                    onClick={() => handleOpenEditModal(store)}
+                    className="h-9 px-3 rounded-lg bg-slate-50 border border-slate-200 text-slate-700 text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Pencil className="h-3.5 w-3.5" />
+                    Изменить
+                  </button>
+                  {store.is_active && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (confirm(`Деактивировать склад «${store.name}»?`)) {
+                          deleteMutation.mutate(store.id);
+                        }
+                      }}
+                      className="h-9 px-3 rounded-lg bg-red-50 border border-red-200 text-[#8B1D1D] text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+          ))
+        )}
+      </div>
+
+      {/* Desktop Directory Table (>= 768px) */}
+      <div className="hidden md:block bg-white border border-slate-200/80 rounded-xl shadow-xs overflow-hidden">
         <div className="overflow-x-auto">
           <Table>
             <TableHeader>
