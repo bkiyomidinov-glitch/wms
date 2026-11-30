@@ -20,7 +20,9 @@ backend/.pytest_cache/
 .pytest_cache/
 .mypy_cache/
 .coverage
+*.egg-info/
 *.log
+*.tsbuildinfo
 .DS_Store
 .vscode/
 .idea/
