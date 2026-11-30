@@ -72,7 +72,7 @@ def _clean_qty_str(val: Decimal | float | int, unit: str = "кг") -> str:
 
 
 async def get_user_grouped_history(
-    db: AsyncSession, user: User, limit_per_group: int = 50
+    db: AsyncSession, user: User, limit_per_group: int = 500
 ) -> GroupedHistoryResponse:
     """
     Возвращает личные действия пользователя, строго сгруппированные по складам:
@@ -100,7 +100,7 @@ async def get_user_grouped_history(
             selectinload(PassportEvent.operator),
         )
         .order_by(PassportEvent.registered_at.desc())
-        .limit(200)
+        .limit(1000)
     )
     ev_res = await db.execute(ev_stmt)
     passport_events = list(ev_res.scalars().all())
@@ -110,7 +110,7 @@ async def get_user_grouped_history(
         select(AuditLog)
         .where(AuditLog.user_id == user.id)
         .order_by(AuditLog.created_at.desc())
-        .limit(100)
+        .limit(500)
     )
     log_res = await db.execute(log_stmt)
     audit_logs = list(log_res.scalars().all())

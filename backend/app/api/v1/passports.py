@@ -197,7 +197,7 @@ async def list_all_events(
 @router.get("/movements-feed", response_model=list[dict[str, Any]])
 async def get_movements_feed_endpoint(
     store_id: uuid.UUID | None = Query(default=None),
-    limit: int = Query(default=500, ge=1, le=1000),
+    limit: int = Query(default=500, ge=1, le=5000),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_permission("can_view_movements", allow_director=True)),
 ) -> list[dict[str, Any]]:

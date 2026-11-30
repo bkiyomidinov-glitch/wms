@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { QRCodeSVG } from "qrcode.react";
@@ -20,6 +20,7 @@ import {
   UserCheck,
   Warehouse,
 } from "lucide-react";
+import { PaginationControls } from "@/components/common/PaginationControls";
 import { apiRequest } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { printPassportLabel } from "@/lib/printPassportLabel";
@@ -136,6 +137,12 @@ export function PassportDetailPage() {
   const decodedCode = code ? decodeURIComponent(code) : "";
   const [activeTab, setActiveTab] = useState<"passport" | "journey">("passport");
   const [printing, setPrinting] = useState(false);
+  const [eventsPage, setEventsPage] = useState(1);
+  const eventsPageSize = 15;
+
+  useEffect(() => {
+    setEventsPage(1);
+  }, [decodedCode]);
 
   const {
     data: passport,
@@ -617,7 +624,20 @@ export function PassportDetailPage() {
               </div>
 
               <div className="space-y-3 relative before:absolute before:left-4 before:top-4 before:bottom-4 before:w-0.5 before:bg-slate-200">
-                {passport.events.map((ev) => {
+                {passport.events
+                  .slice(
+                    (Math.min(
+                      eventsPage,
+                      Math.max(1, Math.ceil(passport.events.length / eventsPageSize)),
+                    ) -
+                      1) *
+                      eventsPageSize,
+                    Math.min(
+                      eventsPage,
+                      Math.max(1, Math.ceil(passport.events.length / eventsPageSize)),
+                    ) * eventsPageSize,
+                  )
+                  .map((ev) => {
                   const cfg = EVENT_TYPE_LABELS[ev.event_type] || {
                     label: ev.event_type,
                     color: "bg-slate-100 text-slate-700 border-slate-200",
@@ -712,6 +732,21 @@ export function PassportDetailPage() {
                   );
                 })}
               </div>
+
+              {passport.events.length > 0 && (
+                <div className="border border-slate-200 rounded-xl overflow-hidden bg-white">
+                  <PaginationControls
+                    currentPage={Math.min(
+                      eventsPage,
+                      Math.max(1, Math.ceil(passport.events.length / eventsPageSize)),
+                    )}
+                    totalItems={passport.events.length}
+                    pageSize={eventsPageSize}
+                    onPageChange={setEventsPage}
+                    itemName="событий"
+                  />
+                </div>
+              )}
             </div>
           )}
         </div>

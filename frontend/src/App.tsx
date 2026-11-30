@@ -99,9 +99,11 @@ export function App() {
               <Route path="directory" element={<DirectoryPage initialTab="products" />} />
               <Route path="directory/products" element={<DirectoryPage initialTab="products" />} />
               <Route path="directory/stores" element={<DirectoryPage initialTab="stores" />} />
+              <Route path="directory/suppliers" element={<DirectoryPage initialTab="suppliers" />} />
               <Route path="directory/users" element={<DirectoryPage initialTab="users" />} />
               <Route path="products" element={<DirectoryPage initialTab="products" />} />
               <Route path="stores" element={<DirectoryPage initialTab="stores" />} />
+              <Route path="suppliers" element={<DirectoryPage initialTab="suppliers" />} />
               <Route path="users" element={<DirectoryPage initialTab="users" />} />
               <Route path="history" element={<JournalPage />} />
               <Route path="*" element={<Navigate to="/terminal" replace />} />

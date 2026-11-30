@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -12,6 +12,7 @@ import {
   User,
   Warehouse,
 } from "lucide-react";
+import { PaginationControls } from "@/components/common/PaginationControls";
 import { apiRequest } from "@/lib/api";
 import { printPassportLabels } from "@/lib/printPassportLabel";
 import { cn, formatDushanbeTimeShort, formatQty } from "@/lib/utils";
@@ -38,6 +39,8 @@ function pluralPositions(count: number): string {
 
 export function PendingReceiptsPage() {
   const navigate = useNavigate();
+  const [page, setPage] = useState(1);
+  const pageSize = 10;
 
   const {
     data: pendingList = [],
@@ -50,19 +53,17 @@ export function PendingReceiptsPage() {
     refetchInterval: 15_000,
   });
 
-  // Group by pending_target_store_name, and inside each store separate dispatch groups vs single items
-  const groupedByTargetStore = useMemo(() => {
+  // Build ordered render units (groups or standalone passports) so a group is never split across pages
+  const orderedUnits = useMemo(() => {
     const storesMap: Record<
       string,
       {
         storeName: string;
-        storeId?: string | null;
         dispatchGroups: { meta: DispatchGroupBrief; items: PassportRead[] }[];
         singleItems: PassportRead[];
         totalCount: number;
       }
     > = {};
-
     const dgMapByStore: Record<
       string,
       Record<string, { meta: DispatchGroupBrief; items: PassportRead[] }>
@@ -74,7 +75,6 @@ export function PendingReceiptsPage() {
       if (!storesMap[storeKey]) {
         storesMap[storeKey] = {
           storeName,
-          storeId: p.pending_target_store_id,
           dispatchGroups: [],
           singleItems: [],
           totalCount: 0,
@@ -95,8 +95,78 @@ export function PendingReceiptsPage() {
         storesMap[storeKey].singleItems.push(p);
       }
     }
-    return Object.values(storesMap);
+
+    type PendingUnit =
+      | {
+          kind: "group";
+          storeKey: string;
+          storeName: string;
+          storeTotalCount: number;
+          dg: { meta: DispatchGroupBrief; items: PassportRead[] };
+        }
+      | {
+          kind: "single";
+          storeKey: string;
+          storeName: string;
+          storeTotalCount: number;
+          item: PassportRead;
+        };
+
+    const units: PendingUnit[] = [];
+    for (const [storeKey, store] of Object.entries(storesMap)) {
+      for (const dg of store.dispatchGroups) {
+        units.push({
+          kind: "group",
+          storeKey,
+          storeName: store.storeName,
+          storeTotalCount: store.totalCount,
+          dg,
+        });
+      }
+      for (const item of store.singleItems) {
+        units.push({
+          kind: "single",
+          storeKey,
+          storeName: store.storeName,
+          storeTotalCount: store.totalCount,
+          item,
+        });
+      }
+    }
+    return units;
   }, [pendingList]);
+
+  const groupedByTargetStore = useMemo(() => {
+    const start = (page - 1) * pageSize;
+    const pageUnits = orderedUnits.slice(start, start + pageSize);
+
+    const out: {
+      storeName: string;
+      totalCount: number;
+      dispatchGroups: { meta: DispatchGroupBrief; items: PassportRead[] }[];
+      singleItems: PassportRead[];
+    }[] = [];
+    const byStoreKey: Record<string, (typeof out)[number]> = {};
+
+    for (const u of pageUnits) {
+      if (!byStoreKey[u.storeKey]) {
+        const bucket = {
+          storeName: u.storeName,
+          totalCount: u.storeTotalCount,
+          dispatchGroups: [],
+          singleItems: [],
+        };
+        byStoreKey[u.storeKey] = bucket;
+        out.push(bucket);
+      }
+      if (u.kind === "group") {
+        byStoreKey[u.storeKey].dispatchGroups.push(u.dg);
+      } else {
+        byStoreKey[u.storeKey].singleItems.push(u.item);
+      }
+    }
+    return out;
+  }, [orderedUnits, page]);
 
   const renderPassportRow = (item: PassportRead, compact = false) => {
     const lastEvent =
@@ -341,6 +411,17 @@ export function PendingReceiptsPage() {
               )}
             </div>
           ))}
+          {orderedUnits.length > pageSize && (
+            <div className="bg-white rounded-2xl border border-slate-200/90 shadow-2xs overflow-hidden">
+              <PaginationControls
+                currentPage={page}
+                totalItems={orderedUnits.length}
+                pageSize={pageSize}
+                onPageChange={setPage}
+                itemName="отправок"
+              />
+            </div>
+          )}
         </div>
       )}
     </div>

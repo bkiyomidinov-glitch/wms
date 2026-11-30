@@ -23,6 +23,7 @@ import {
   Trash2,
   User,
 } from "lucide-react";
+import { ResponsibleSelect } from "@/components/common/ResponsibleSelect";
 import { apiRequest, ApiError } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { printPassportLabel, printPassportLabels } from "@/lib/printPassportLabel";
@@ -1217,14 +1218,11 @@ export function ProcessBatchPage() {
               <div className="space-y-1">
                 <label className="text-xs font-bold text-slate-600 flex items-center gap-1.5">
                   <User className="w-3.5 h-3.5 text-slate-400" />
-                  Ответственный за смену / участок
+                  Ответственный за хранение / смену
                 </label>
-                <input
-                  type="text"
-                  required
+                <ResponsibleSelect
                   value={storageResponsible}
-                  onChange={(e) => setStorageResponsible(e.target.value)}
-                  className="w-full h-11 px-3.5 bg-white border border-slate-300 rounded-xl text-base md:text-sm text-slate-800"
+                  onChange={setStorageResponsible}
                 />
               </div>
               <div className="space-y-1">

@@ -9,6 +9,7 @@ import {
   Package,
   RotateCw,
 } from "lucide-react";
+import { PaginationControls } from "@/components/common/PaginationControls";
 import { apiRequest } from "@/lib/api";
 import {
   cn,
@@ -32,6 +33,10 @@ export function WarehouseProductPage() {
   const { storeId, productId } = useParams<{ storeId: string; productId: string }>();
   const navigate = useNavigate();
   const [activeTab, setActiveTab] = useState<"passports" | "history">("passports");
+  const [passportsPage, setPassportsPage] = useState(1);
+  const [historyPage, setHistoryPage] = useState(1);
+  const passportsPageSize = 12;
+  const historyPageSize = 15;
 
   const { data: store } = useQuery({
     queryKey: ["store", storeId],
@@ -62,7 +67,7 @@ export function WarehouseProductPage() {
   const { data: allMovements = [], isLoading: movementsLoading } = useQuery<any[]>({
     queryKey: ["movements-feed", storeId, productId],
     queryFn: () =>
-      apiRequest<any[]>(`/api/v1/passports/movements-feed?store_id=${storeId}&limit=150`),
+      apiRequest<any[]>(`/api/v1/passports/movements-feed?store_id=${storeId}&limit=500`),
     enabled: Boolean(storeId),
   });
 
@@ -74,6 +79,16 @@ export function WarehouseProductPage() {
         (product?.barcode && m.barcode && String(m.barcode).includes(product.barcode))
     );
   }, [allMovements, productId, product]);
+
+  const paginatedPassports = useMemo(() => {
+    const start = (passportsPage - 1) * passportsPageSize;
+    return passports.slice(start, start + passportsPageSize);
+  }, [passports, passportsPage]);
+
+  const paginatedMovements = useMemo(() => {
+    const start = (historyPage - 1) * historyPageSize;
+    return productMovements.slice(start, start + historyPageSize);
+  }, [productMovements, historyPage]);
 
   const totalStock = useMemo(() => {
     return passports.reduce((sum, p) => sum + Number(p.current_qty || 0), 0);
@@ -197,8 +212,9 @@ export function WarehouseProductPage() {
             На этом складе нет активных партий данного товара
           </div>
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            {passports.map((p) => (
+          <div className="space-y-4">
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+              {paginatedPassports.map((p) => (
               <div
                 key={p.id}
                 onClick={() => navigate(`/passports/${encodeURIComponent(p.passport_code)}`)}
@@ -242,6 +258,18 @@ export function WarehouseProductPage() {
                 </div>
               </div>
             ))}
+            </div>
+            {passports.length > passportsPageSize && (
+              <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-2xs">
+                <PaginationControls
+                  currentPage={passportsPage}
+                  totalItems={passports.length}
+                  pageSize={passportsPageSize}
+                  onPageChange={setPassportsPage}
+                  itemName="партий"
+                />
+              </div>
+            )}
           </div>
         )
       ) : movementsLoading ? (
@@ -254,7 +282,7 @@ export function WarehouseProductPage() {
         </div>
       ) : (
         <div className="bg-white border border-slate-200 rounded-2xl divide-y divide-slate-100 shadow-2xs overflow-hidden">
-          {productMovements.map((m) => (
+          {paginatedMovements.map((m) => (
             <div
               key={m.id}
               onClick={() =>
@@ -290,6 +318,15 @@ export function WarehouseProductPage() {
               </div>
             </div>
           ))}
+          {productMovements.length > historyPageSize && (
+            <PaginationControls
+              currentPage={historyPage}
+              totalItems={productMovements.length}
+              pageSize={historyPageSize}
+              onPageChange={setHistoryPage}
+              itemName="операций"
+            />
+          )}
         </div>
       )}
     </div>

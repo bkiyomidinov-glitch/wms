@@ -123,6 +123,7 @@ export function AppShell({ activeRoute, onNavigate, children }: AppShellProps) {
     currentPath.startsWith("/directory") ||
     currentPath.startsWith("/products") ||
     currentPath.startsWith("/stores") ||
+    currentPath.startsWith("/suppliers") ||
     currentPath.startsWith("/users")
   ) resolvedRoute = "directory";
   else if (currentPath.startsWith("/history")) resolvedRoute = "history";

@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertCircle,
@@ -37,6 +37,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { PaginationControls } from "@/components/common/PaginationControls";
 import { apiRequest, ApiError } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { cn, formatDushanbeDateTime, ROLE_LABELS } from "@/lib/utils";
@@ -145,11 +146,25 @@ export function UsersPage() {
   });
   const [isActive, setIsActive] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [page, setPage] = useState(1);
+  const pageSize = 15;
 
   const { data: users = [] } = useQuery({
     queryKey: ["users"],
     queryFn: () => apiRequest<UserRead[]>("/api/v1/users"),
   });
+
+  const totalUserPages = Math.max(1, Math.ceil(users.length / pageSize));
+  useEffect(() => {
+    if (page > totalUserPages) {
+      setPage(totalUserPages);
+    }
+  }, [page, totalUserPages]);
+
+  const paginatedUsers = useMemo(
+    () => users.slice((page - 1) * pageSize, page * pageSize),
+    [users, page],
+  );
 
   const { data: stores = [] } = useQuery({
     queryKey: ["stores", "list"],
@@ -290,7 +305,7 @@ export function UsersPage() {
         <CardContent className="p-0">
           {/* Mobile Cards (< 768px) */}
           <div className="md:hidden divide-y divide-slate-100">
-            {users.map((u) => {
+            {paginatedUsers.map((u) => {
               const canEdit = allowedRoles.includes(u.role) || actor?.id === u.id;
               const assignedStores =
                 u.stores && u.stores.length > 0 ? u.stores : u.store ? [u.store] : [];
@@ -375,7 +390,7 @@ export function UsersPage() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {users.map((u) => {
+              {paginatedUsers.map((u) => {
                 const canEdit = allowedRoles.includes(u.role) || actor?.id === u.id;
                 const assignedStores = u.stores && u.stores.length > 0
                   ? u.stores
@@ -494,6 +509,15 @@ export function UsersPage() {
             </TableBody>
           </Table>
           </div>
+          {users.length > 0 && (
+            <PaginationControls
+              currentPage={page}
+              totalItems={users.length}
+              pageSize={pageSize}
+              onPageChange={setPage}
+              itemName="сотрудников"
+            />
+          )}
         </CardContent>
       </Card>
 

@@ -36,6 +36,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { PaginationControls } from "@/components/common/PaginationControls";
 import { apiRequest, ApiError } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { blockNonIntegerKeys, sanitizeIntegerInput } from "@/lib/utils";
@@ -65,6 +66,8 @@ export function ProductsCatalogPage() {
   const queryClient = useQueryClient();
 
   const [search, setSearch] = useState("");
+  const [page, setPage] = useState(1);
+  const pageSize = 15;
   const [modalOpen, setModalOpen] = useState(false);
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
 
@@ -102,11 +105,16 @@ export function ProductsCatalogPage() {
     queryKey: ["products", "catalog", search],
     queryFn: () =>
       apiRequest<Product[]>(
-        `/api/v1/products?include_inactive=true&limit=200${
+        `/api/v1/products?include_inactive=true&limit=500${
           search.trim() ? `&search=${encodeURIComponent(search.trim())}` : ""
         }`
       ),
   });
+
+  const paginatedProducts = useMemo(() => {
+    const start = (page - 1) * pageSize;
+    return products.slice(start, start + pageSize);
+  }, [products, page]);
 
   const { data: units = [] } = useQuery({
     queryKey: ["constructor", "units"],
@@ -340,7 +348,10 @@ export function ProductsCatalogPage() {
                 className="h-11 sm:h-10 pl-9 border-slate-200 focus-visible:ring-slate-900 focus-visible:border-slate-900 text-base md:text-sm"
                 placeholder="Поиск по названию или коду..."
                 value={search}
-                onChange={(e) => setSearch(e.target.value)}
+                onChange={(e) => {
+                  setSearch(e.target.value);
+                  setPage(1);
+                }}
               />
             </div>
             <Button
@@ -366,7 +377,7 @@ export function ProductsCatalogPage() {
                 В справочнике пока нет товаров
               </div>
             ) : (
-              products.map((p) => {
+              paginatedProducts.map((p) => {
                 const attrs = p.configured_attributes || [];
                 return (
                   <div key={p.id} className="p-4 space-y-2.5">
@@ -463,7 +474,7 @@ export function ProductsCatalogPage() {
                   </TableCell>
                 </TableRow>
               ) : (
-                products.map((p) => {
+                paginatedProducts.map((p) => {
                   const attrs = p.configured_attributes || [];
                   return (
                     <TableRow key={p.id} className="hover:bg-slate-50/70 transition-colors">
@@ -537,6 +548,15 @@ export function ProductsCatalogPage() {
             </TableBody>
           </Table>
           </div>
+          {products.length > pageSize && (
+            <PaginationControls
+              currentPage={page}
+              totalItems={products.length}
+              pageSize={pageSize}
+              onPageChange={setPage}
+              itemName="товаров"
+            />
+          )}
         </CardContent>
       </Card>
 

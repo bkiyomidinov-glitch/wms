@@ -14,6 +14,7 @@ from app.models.dictionary import CustomDictionary
 from app.models.passport import Passport, PassportEvent, ProcessingAct, ProcessingActInput
 from app.models.product import Product, ProductAllowedUnit
 from app.models.store import Store
+from app.models.supplier import Supplier
 from app.models.unit import UnitOfMeasure
 from app.models.user import User, UserStore
 
@@ -25,6 +26,51 @@ STANDARD_UNITS = [
     {"code": "l", "name": "л", "plural_name": "литров"},
     {"code": "box", "name": "коробка", "plural_name": "коробок"},
 ]
+
+STANDARD_SUPPLIERS = [
+    {
+        "code": "SUP-01",
+        "name": "Фермерское хозяйство «Бахор»",
+        "contact_person": "Шарипов Д.",
+        "phone": "+992 90 000 11 01",
+        "address": "РРП, район Рудаки",
+    },
+    {
+        "code": "SUP-02",
+        "name": "Птицефабрика «Сафо»",
+        "contact_person": "Мирзоев К.",
+        "phone": "+992 90 000 11 02",
+        "address": "Согдийская обл., г. Худжанд",
+    },
+    {
+        "code": "SUP-03",
+        "name": "Основной поставщик",
+        "contact_person": "Отдел закупок",
+        "phone": None,
+        "address": "г. Душанбе",
+    },
+]
+
+
+async def ensure_standard_suppliers(db: AsyncSession) -> None:
+    for item in STANDARD_SUPPLIERS:
+        res = await db.execute(
+            select(Supplier).where(
+                (Supplier.code == item["code"]) | (Supplier.name == item["name"])
+            )
+        )
+        if not res.scalar_one_or_none():
+            db.add(
+                Supplier(
+                    name=item["name"],
+                    code=item["code"],
+                    contact_person=item["contact_person"],
+                    phone=item["phone"],
+                    address=item["address"],
+                    is_active=True,
+                )
+            )
+    await db.flush()
 
 
 async def ensure_standard_units(db: AsyncSession) -> dict[str, UnitOfMeasure]:
@@ -89,6 +135,7 @@ async def seed_clean_production_data(db: AsyncSession, reset_all: bool = True) -
     """
     units = await ensure_standard_units(db)
     await ensure_custom_dictionaries(db)
+    await ensure_standard_suppliers(db)
     unit_kg = units["kg"]
     unit_pcs = units["pcs"]
 

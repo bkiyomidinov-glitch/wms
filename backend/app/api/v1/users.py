@@ -3,13 +3,22 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_client_ip, require_permission
+from app.api.deps import get_client_ip, get_current_user, require_permission
 from app.db.session import get_db
 from app.models.user import User
-from app.schemas.user import UserCreate, UserRead, UserUpdate
+from app.schemas.user import EmployeeOptionRead, UserCreate, UserRead, UserUpdate
 from app.services import user_service
 
 router = APIRouter(prefix="/users", tags=["Users & RBAC"])
+
+
+@router.get("/responsible-options", response_model=list[EmployeeOptionRead])
+async def get_responsible_options(
+    db: AsyncSession = Depends(get_db),
+    _: User = Depends(get_current_user),
+) -> list[User]:
+    """Безопасный список активных сотрудников для выбора ответственного на операциях."""
+    return await user_service.list_active_employee_options(db)
 
 
 @router.get("", response_model=list[UserRead])

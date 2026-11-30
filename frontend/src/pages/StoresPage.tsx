@@ -1,6 +1,7 @@
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { PaginationControls } from "@/components/common/PaginationControls";
 import {
   AlertCircle,
   Building2,
@@ -37,11 +38,18 @@ export function StoresPage() {
   const [address, setAddress] = useState("");
   const [isActive, setIsActive] = useState(true);
   const [formError, setFormError] = useState<string | null>(null);
+  const [page, setPage] = useState(1);
+  const pageSize = 15;
 
   const { data: stores = [], isLoading } = useQuery({
     queryKey: ["stores", "list"],
     queryFn: () => apiRequest<Store[]>("/api/v1/stores?include_inactive=true"),
   });
+
+  const paginatedStores = useMemo(() => {
+    const start = (page - 1) * pageSize;
+    return stores.slice(start, start + pageSize);
+  }, [stores, page]);
 
   const handleOpenCreateModal = () => {
     setEditingStore(null);
@@ -156,7 +164,7 @@ export function StoresPage() {
             Склады ещё не добавлены
           </div>
         ) : (
-          stores.map((store) => (
+          paginatedStores.map((store) => (
             <div key={store.id} className="p-4 space-y-2.5">
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
@@ -252,7 +260,7 @@ export function StoresPage() {
                   </TableCell>
                 </TableRow>
               ) : (
-                stores.map((store) => (
+                paginatedStores.map((store) => (
                   <TableRow
                     key={store.id}
                     className="border-b border-slate-100 hover:bg-slate-50/70 transition-colors"
@@ -317,6 +325,18 @@ export function StoresPage() {
           </Table>
         </div>
       </div>
+
+      {stores.length > pageSize && (
+        <div className="bg-white border border-slate-200/80 rounded-xl overflow-hidden shadow-2xs">
+          <PaginationControls
+            currentPage={page}
+            totalItems={stores.length}
+            pageSize={pageSize}
+            onPageChange={setPage}
+            itemName="складов"
+          />
+        </div>
+      )}
 
       {/* Centered Modal: Create / Edit Store */}
       {modalOpen &&
