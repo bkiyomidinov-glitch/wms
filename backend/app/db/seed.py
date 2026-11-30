@@ -79,9 +79,9 @@ async def ensure_custom_dictionaries(db: AsyncSession) -> None:
     await db.flush()
 
 
-async def seed_clean_production_data(db: AsyncSession, reset_all: bool = True) -> None:
+async def seed_clean_production_data(db: AsyncSession, reset_all: bool = False) -> None:
     """
-    Полная очистка и создание чистых данных Pokiza:
+    Создание чистых начальных данных Pokiza:
     - 4 реальных производственных склада (ССП, Склад сырья, Обвалка, СГП)
     - 5 реальных товаров (Тушка, Филе, Голень, Крыло, Вода Хаёт 0.5 литров)
     - Персонал с разграничением доступа (admin, director, manager, операторы по складам)
@@ -92,11 +92,11 @@ async def seed_clean_production_data(db: AsyncSession, reset_all: bool = True) -
     unit_kg = units["kg"]
     unit_pcs = units["pcs"]
 
-    # 1. Clear old transactions
-    await db.execute(text("DELETE FROM inventory_transactions"))
-
-    # 2. Reset passports & events if requested
     if reset_all:
+        # 1. Clear old transactions
+        await db.execute(text("DELETE FROM inventory_transactions"))
+
+        # 2. Reset passports & events
         await db.execute(text("UPDATE passports SET processing_act_id = NULL, parent_passport_id = NULL, root_passport_id = NULL, dispatch_group_id = NULL"))
         await db.execute(text("UPDATE passport_events SET dispatch_group_id = NULL"))
         await db.execute(delete(ProcessingActInput))
@@ -106,18 +106,18 @@ async def seed_clean_production_data(db: AsyncSession, reset_all: bool = True) -
         await db.execute(text("DELETE FROM dispatch_groups"))
         await db.flush()
 
-    # 3. Clean up non-standard stores
-    await db.execute(text("DELETE FROM user_stores WHERE store_id IN (SELECT id FROM stores WHERE code IS NULL OR code NOT IN ('SSP-01', 'RAW-01', 'PROD-01', 'FGS-01'))"))
-    await db.execute(text("UPDATE users SET store_id = NULL WHERE store_id IN (SELECT id FROM stores WHERE code IS NULL OR code NOT IN ('SSP-01', 'RAW-01', 'PROD-01', 'FGS-01'))"))
-    await db.execute(text("DELETE FROM stores WHERE code IS NULL OR code NOT IN ('SSP-01', 'RAW-01', 'PROD-01', 'FGS-01')"))
-    await db.flush()
+        # 3. Clean up non-standard stores
+        await db.execute(text("DELETE FROM user_stores WHERE store_id IN (SELECT id FROM stores WHERE code IS NULL OR code NOT IN ('SSP-01', 'RAW-01', 'PROD-01', 'FGS-01'))"))
+        await db.execute(text("UPDATE users SET store_id = NULL WHERE store_id IN (SELECT id FROM stores WHERE code IS NULL OR code NOT IN ('SSP-01', 'RAW-01', 'PROD-01', 'FGS-01'))"))
+        await db.execute(text("DELETE FROM stores WHERE code IS NULL OR code NOT IN ('SSP-01', 'RAW-01', 'PROD-01', 'FGS-01')"))
+        await db.flush()
 
-    # 4. Clean up non-standard products & stale categories (e.g. Колбасные изделия)
-    await db.execute(text("UPDATE products SET category_id = NULL WHERE barcode IN ('4870001001', '4870001002', '4870001003', '4870001004', '4870001005')"))
-    await db.execute(text("DELETE FROM categories WHERE slug IN ('sausages', 'wieners', 'delicacies', 'semi-finished', 'meat-poultry', 'dairy', 'cheeses', 'beverages', 'groceries', 'confectionery')"))
-    await db.execute(text("DELETE FROM product_allowed_units WHERE product_id IN (SELECT id FROM products WHERE barcode NOT IN ('4870001001', '4870001002', '4870001003', '4870001004', '4870001005'))"))
-    await db.execute(text("DELETE FROM products WHERE barcode NOT IN ('4870001001', '4870001002', '4870001003', '4870001004', '4870001005')"))
-    await db.flush()
+        # 4. Clean up non-standard products & stale categories
+        await db.execute(text("UPDATE products SET category_id = NULL WHERE barcode IN ('4870001001', '4870001002', '4870001003', '4870001004', '4870001005')"))
+        await db.execute(text("DELETE FROM categories WHERE slug IN ('sausages', 'wieners', 'delicacies', 'semi-finished', 'meat-poultry', 'dairy', 'cheeses', 'beverages', 'groceries', 'confectionery')"))
+        await db.execute(text("DELETE FROM product_allowed_units WHERE product_id IN (SELECT id FROM products WHERE barcode NOT IN ('4870001001', '4870001002', '4870001003', '4870001004', '4870001005'))"))
+        await db.execute(text("DELETE FROM products WHERE barcode NOT IN ('4870001001', '4870001002', '4870001003', '4870001004', '4870001005')"))
+        await db.flush()
 
     # Четыре производственных склада
     store_configs = [
@@ -1749,8 +1749,19 @@ async def seed_clean_production_data(db: AsyncSession, reset_all: bool = True) -
     await db.commit()
 
 
+async def _has_existing_data(db: AsyncSession) -> bool:
+    """Return True if any core seeded table already contains at least one record."""
+    for model in (Store, User, Product, Passport):
+        res = await db.execute(select(model.id).limit(1))
+        if res.scalar_one_or_none() is not None:
+            return True
+    return False
+
+
 async def seed_database(db: AsyncSession) -> None:
-    await seed_clean_production_data(db, reset_all=True)
+    if await _has_existing_data(db):
+        return
+    await seed_clean_production_data(db, reset_all=False)
 
 
 if __name__ == "__main__":

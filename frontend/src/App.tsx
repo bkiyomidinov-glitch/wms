@@ -1,3 +1,4 @@
+import { Suspense, lazy } from "react";
 import {
   BrowserRouter,
   Navigate,
@@ -9,20 +10,49 @@ import {
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { AppShell } from "@/components/layout/AppShell";
 import { AuthProvider, useAuth } from "@/lib/auth";
-import { AcceptGroupPage } from "@/pages/AcceptGroupPage";
-import { DirectoryPage } from "@/pages/DirectoryPage";
-import { DispatchPage } from "@/pages/DispatchPage";
-import { JournalPage } from "@/pages/JournalPage";
-import { LoginPage } from "@/pages/LoginPage";
-import { MovementsPage } from "@/pages/MovementsPage";
-import { PassportDetailPage } from "@/pages/PassportDetailPage";
-import { PendingReceiptsPage } from "@/pages/PendingReceiptsPage";
-import { ProcessBatchPage } from "@/pages/ProcessBatchPage";
-import { ReceivePage } from "@/pages/ReceivePage";
-import { TerminalPage } from "@/pages/TerminalPage";
-import { WarehouseDetailPage } from "@/pages/WarehouseDetailPage";
-import { WarehouseProductPage } from "@/pages/WarehouseProductPage";
-import { WarehousesOverviewPage } from "@/pages/WarehousesOverviewPage";
+
+const AcceptGroupPage = lazy(() =>
+  import("@/pages/AcceptGroupPage").then((m) => ({ default: m.AcceptGroupPage }))
+);
+const DirectoryPage = lazy(() =>
+  import("@/pages/DirectoryPage").then((m) => ({ default: m.DirectoryPage }))
+);
+const DispatchPage = lazy(() =>
+  import("@/pages/DispatchPage").then((m) => ({ default: m.DispatchPage }))
+);
+const JournalPage = lazy(() =>
+  import("@/pages/JournalPage").then((m) => ({ default: m.JournalPage }))
+);
+const LoginPage = lazy(() =>
+  import("@/pages/LoginPage").then((m) => ({ default: m.LoginPage }))
+);
+const MovementsPage = lazy(() =>
+  import("@/pages/MovementsPage").then((m) => ({ default: m.MovementsPage }))
+);
+const PassportDetailPage = lazy(() =>
+  import("@/pages/PassportDetailPage").then((m) => ({ default: m.PassportDetailPage }))
+);
+const PendingReceiptsPage = lazy(() =>
+  import("@/pages/PendingReceiptsPage").then((m) => ({ default: m.PendingReceiptsPage }))
+);
+const ProcessBatchPage = lazy(() =>
+  import("@/pages/ProcessBatchPage").then((m) => ({ default: m.ProcessBatchPage }))
+);
+const ReceivePage = lazy(() =>
+  import("@/pages/ReceivePage").then((m) => ({ default: m.ReceivePage }))
+);
+const TerminalPage = lazy(() =>
+  import("@/pages/TerminalPage").then((m) => ({ default: m.TerminalPage }))
+);
+const WarehouseDetailPage = lazy(() =>
+  import("@/pages/WarehouseDetailPage").then((m) => ({ default: m.WarehouseDetailPage }))
+);
+const WarehouseProductPage = lazy(() =>
+  import("@/pages/WarehouseProductPage").then((m) => ({ default: m.WarehouseProductPage }))
+);
+const WarehousesOverviewPage = lazy(() =>
+  import("@/pages/WarehousesOverviewPage").then((m) => ({ default: m.WarehousesOverviewPage }))
+);
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -34,18 +64,20 @@ const queryClient = new QueryClient({
   },
 });
 
+function PageLoader() {
+  return (
+    <div className="min-h-screen bg-[#F8FAFC] flex items-center justify-center">
+      <div className="text-sm font-medium text-[#64748B]">Загрузка системы...</div>
+    </div>
+  );
+}
+
 function ProtectedWorkspace() {
   const { user, isLoading } = useAuth();
   const location = useLocation();
 
   if (isLoading) {
-    return (
-      <div className="min-h-screen bg-[#F8FAFC] flex items-center justify-center">
-        <div className="text-sm font-medium text-[#64748B]">
-          Загрузка системы...
-        </div>
-      </div>
-    );
+    return <PageLoader />;
   }
 
   if (!user) {
@@ -54,7 +86,9 @@ function ProtectedWorkspace() {
 
   return (
     <AppShell>
-      <Outlet />
+      <Suspense fallback={<PageLoader />}>
+        <Outlet />
+      </Suspense>
     </AppShell>
   );
 }
@@ -62,18 +96,16 @@ function ProtectedWorkspace() {
 function PublicLoginRoute() {
   const { user, isLoading } = useAuth();
   if (isLoading) {
-    return (
-      <div className="min-h-screen bg-[#F8FAFC] flex items-center justify-center">
-        <div className="text-sm font-medium text-[#64748B]">
-          Загрузка системы...
-        </div>
-      </div>
-    );
+    return <PageLoader />;
   }
   if (user) {
     return <Navigate to="/terminal" replace />;
   }
-  return <LoginPage />;
+  return (
+    <Suspense fallback={<PageLoader />}>
+      <LoginPage />
+    </Suspense>
+  );
 }
 
 export function App() {
