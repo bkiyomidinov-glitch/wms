@@ -1,5 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from "react";
 import {
+  apiClient,
   apiRequest,
   clearStoredTokens,
   getStoredTokens,
@@ -24,11 +25,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const logout = useCallback(() => {
     const { accessToken } = getStoredTokens();
     if (accessToken) {
-      fetch("/api/v1/auth/logout", {
-        method: "POST",
-        headers: { Authorization: `Bearer ${accessToken}` },
-        keepalive: true,
-      }).catch(() => {});
+      apiClient
+        .post("/api/v1/auth/logout", null, {
+          headers: { Authorization: `Bearer ${accessToken}` },
+        })
+        .catch(() => {});
     }
     clearStoredTokens();
     setUser(null);
