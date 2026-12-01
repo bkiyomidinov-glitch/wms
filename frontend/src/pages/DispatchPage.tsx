@@ -82,6 +82,8 @@ export function DispatchPage() {
   const navState = location.state as {
     preselectedPassports?: PassportRead[];
     initialFromStoreId?: string;
+    requireTargetSelection?: boolean;
+    presetBatchLabel?: string;
   } | null;
 
   const activeMode: "single" | "product" | "multi" = paramPassportCode
@@ -198,6 +200,7 @@ export function DispatchPage() {
 
   useEffect(() => {
     if (activeMode !== "multi" || multiTargetStores.length === 0) return;
+    if (navState?.requireTargetSelection) return;
     if (toStoreId && multiTargetStores.some((s) => s.id === toStoreId)) return;
 
     let defTarget: Store | undefined;
@@ -1485,6 +1488,15 @@ export function DispatchPage() {
         </div>
       )}
 
+      {navState?.presetBatchLabel && selectedItems.length > 0 && (
+        <div className="bg-amber-50 border border-amber-200 text-amber-900 px-3.5 py-2.5 rounded-xl text-xs sm:text-sm flex items-center gap-2">
+          <ShieldCheck className="w-4 h-4 text-amber-700 shrink-0" />
+          <span>
+            Автоматически выбраны позиции (<strong>{navState.presetBatchLabel}</strong>) — укажите только склад <strong>«Куда»</strong> и нажмите «Отправить»
+          </span>
+        </div>
+      )}
+
       {/* Route Selectors */}
       <div className="bg-white border border-slate-200 rounded-2xl p-4 space-y-3 shadow-xs">
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -1519,7 +1531,12 @@ export function DispatchPage() {
             <select
               value={toStoreId}
               onChange={(e) => setToStoreId(e.target.value)}
-              className="w-full h-11 px-3 bg-white border border-slate-300 rounded-xl text-base md:text-sm text-slate-800 focus:outline-none focus:border-[#8B1D1D]"
+              className={cn(
+                "w-full h-11 px-3 bg-white border rounded-xl text-base md:text-sm text-slate-800 focus:outline-none focus:border-[#8B1D1D]",
+                navState?.requireTargetSelection && !toStoreId
+                  ? "border-amber-400 ring-2 ring-amber-100"
+                  : "border-slate-300"
+              )}
             >
               <option value="">-- Выберите склад --</option>
               {multiTargetStores.map((s) => (
