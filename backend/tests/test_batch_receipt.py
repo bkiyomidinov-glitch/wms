@@ -33,7 +33,7 @@ async def test_initial_receipt_batch_success_and_atomic_rollback(client: AsyncCl
             ],
         },
     )
-    assert bad_batch.status_code == 400, bad_batch.text
+    assert bad_batch.status_code == 422, bad_batch.text
 
     # Confirm item 1 was NOT committed either
     search_after_fail = await client.get(
