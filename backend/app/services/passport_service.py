@@ -22,6 +22,7 @@ from app.services.production.common import (
 )
 from app.services.production.processing_service import process_boning, process_passport
 from app.services.production.receipt_service import (
+    check_batch_number_exists,
     create_initial_receipt,
     create_initial_receipt_batch,
     generate_next_root_code,
@@ -63,6 +64,7 @@ __all__ = [
     "search_passport",
     "search_active_passports",
     "generate_next_root_code",
+    "check_batch_number_exists",
     "create_initial_receipt",
     "create_initial_receipt_batch",
     "dispatch_passport",

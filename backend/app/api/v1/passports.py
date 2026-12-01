@@ -13,6 +13,7 @@ from app.models.user import User
 from app.schemas.passport import (
     AcceptReceiptBatchCreate,
     AcceptReceiptBatchResult,
+    BatchNumberCheckResult,
     BoningProcessCreate,
     DispatchByProductCreate,
     DispatchByProductResult,
@@ -155,6 +156,18 @@ async def process_boning(
     """Совместимый маршрут переработки сырья с расчетом материального баланса потерь."""
     return await passport_service.process_passport(
         db, actor=current_user, source_passport_id=identifier, data=payload
+    )
+
+
+@router.get("/check-batch-number", response_model=BatchNumberCheckResult)
+async def check_batch_number_endpoint(
+    batch_number: str = Query(..., min_length=1),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> BatchNumberCheckResult:
+    """Проверка существования номера накладной/партии в БД перед приемкой."""
+    return await passport_service.check_batch_number_exists(
+        db, actor=current_user, batch_number=batch_number
     )
 
 

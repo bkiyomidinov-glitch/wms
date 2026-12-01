@@ -4,7 +4,7 @@ import uuid
 from datetime import date, datetime, timezone
 from decimal import Decimal
 
-from sqlalchemy import select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -19,6 +19,7 @@ from app.models.product import Product
 from app.models.store import Store
 from app.models.user import User
 from app.schemas.passport import (
+    BatchNumberCheckResult,
     InitialReceiptBatchCreate,
     InitialReceiptBatchResult,
     InitialReceiptCreate,
@@ -266,4 +267,69 @@ async def create_initial_receipt_batch(
     return InitialReceiptBatchResult(
         received_passports=received_passports,
         total_items=len(received_passports),
+    )
+
+
+async def check_batch_number_exists(
+    db: AsyncSession, *, actor: User, batch_number: str
+) -> BatchNumberCheckResult:
+    """Проверяет, зарегистрирован ли уже указанный номер накладной/партии в БД."""
+    clean = batch_number.strip()
+    if not clean:
+        return BatchNumberCheckResult(
+            exists=False, batch_number="", exact_matches_count=0
+        )
+
+    variants = list({clean, clean.lower(), clean.upper(), clean.capitalize()})
+    stmt = (
+        select(Passport)
+        .where(
+            or_(
+                func.lower(func.trim(Passport.batch_number)) == clean.lower(),
+                func.trim(Passport.batch_number).in_(variants),
+            )
+        )
+        .options(
+            selectinload(Passport.current_store),
+            selectinload(Passport.product),
+        )
+        .order_by(Passport.created_at.desc())
+    )
+    matches = list((await db.execute(stmt)).scalars().all())
+    if not matches:
+        return BatchNumberCheckResult(
+            exists=False, batch_number=clean, exact_matches_count=0
+        )
+
+    active_matches = [
+        p
+        for p in matches
+        if p.status in (PassportStatus.IN_STOCK.value, PassportStatus.IN_PRODUCTION.value)
+        and p.current_qty > Decimal("0.000")
+    ]
+    accessible_stores: list[str] = []
+    accessible_products: list[str] = []
+    seen_stores: set[str] = set()
+    seen_products: set[str] = set()
+    latest_date: date | None = None
+
+    for p in matches:
+        if actor.has_store_access(p.current_store_id):
+            if p.current_store and p.current_store.name not in seen_stores:
+                seen_stores.add(p.current_store.name)
+                accessible_stores.append(p.current_store.name)
+            if p.product and p.product.name not in seen_products:
+                seen_products.add(p.product.name)
+                accessible_products.append(p.product.name)
+            if p.production_date and (latest_date is None or p.production_date > latest_date):
+                latest_date = p.production_date
+
+    return BatchNumberCheckResult(
+        exists=True,
+        batch_number=clean,
+        exact_matches_count=len(matches),
+        active_matches_count=len(active_matches),
+        stores=accessible_stores,
+        products=accessible_products[:5],
+        latest_production_date=latest_date,
     )

@@ -339,6 +339,16 @@ class AcceptReceiptBatchResult(BaseModel):
     accepted_count: int
 
 
+class BatchNumberCheckResult(BaseModel):
+    exists: bool
+    batch_number: str
+    exact_matches_count: int = 0
+    active_matches_count: int = 0
+    stores: list[str] = Field(default_factory=list)
+    products: list[str] = Field(default_factory=list)
+    latest_production_date: date | None = None
+
+
 class ProcessOutputItem(BaseModel):
     product_id: uuid.UUID
     qty: Decimal = Field(..., gt=0)

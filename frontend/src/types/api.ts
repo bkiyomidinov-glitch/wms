@@ -481,6 +481,16 @@ export interface AcceptReceiptBatchResult {
   accepted_count: number;
 }
 
+export interface BatchNumberCheckResult {
+  exists: boolean;
+  batch_number: string;
+  exact_matches_count: number;
+  active_matches_count: number;
+  stores: string[];
+  products: string[];
+  latest_production_date?: string | null;
+}
+
 export interface PassportGenealogyNode {
   id: string;
   passport_code: string;

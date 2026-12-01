@@ -150,3 +150,70 @@ async def test_accept_receipt_batch_accepts_multiple_incoming_passports(
     assert float(by_id[p1["id"]]["current_qty"]) == pytest.approx(79.5)
     assert by_id[p2["id"]]["status"] == "IN_STOCK"
     assert float(by_id[p2["id"]]["current_qty"]) == pytest.approx(10.0)
+
+
+@pytest.mark.asyncio
+async def test_check_batch_number_exists_case_insensitive_and_store_safe(
+    client: AsyncClient,
+) -> None:
+    admin_headers = await login_as(client, "admin", "Admin123!")
+    op_boning_headers = await login_as(client, "operator", "Operator123!")
+
+    # 1. Non-existent batch number returns exists=False
+    empty_check = await client.get(
+        "/api/v1/passports/check-batch-number?batch_number=Ф-НОВАЯ-999",
+        headers=admin_headers,
+    )
+    assert empty_check.status_code == 200, empty_check.text
+    assert empty_check.json()["exists"] is False
+    assert empty_check.json()["exact_matches_count"] == 0
+
+    stores_resp = await client.get("/api/v1/stores", headers=admin_headers)
+    ssp = next(s for s in stores_resp.json() if s["store_type"] == "SSP_RAW")
+    prods_resp = await client.get("/api/v1/products?limit=200", headers=admin_headers)
+    tushka = next(p for p in prods_resp.json() if p["name"] == "Тушка")
+
+    # 2. Create receipt with invoice Ф00121 on SSP
+    rec = await client.post(
+        "/api/v1/passports/initial-receipt-batch",
+        headers=admin_headers,
+        json={
+            "store_id": ssp["id"],
+            "from_location_name": "Фермерское хозяйство «Бахор»",
+            "batch_number": "Ф00121",
+            "production_date": "2026-12-01",
+            "storage_responsible": "Тимур Рахимов",
+            "items": [{"product_id": tushka["id"], "qty": 45, "state": "Охлажденное"}],
+        },
+    )
+    assert rec.status_code == 201, rec.text
+
+    # 3. Exact and case-insensitive Cyrillic match returns exists=True
+    check_exact = await client.get(
+        "/api/v1/passports/check-batch-number?batch_number=Ф00121",
+        headers=admin_headers,
+    )
+    assert check_exact.status_code == 200
+    d_exact = check_exact.json()
+    assert d_exact["exists"] is True
+    assert d_exact["exact_matches_count"] >= 1
+    assert "Тушка" in d_exact["products"]
+
+    check_lower = await client.get(
+        "/api/v1/passports/check-batch-number?batch_number=%20%D1%8400121%20",
+        headers=admin_headers,
+    )
+    assert check_lower.status_code == 200
+    assert check_lower.json()["exists"] is True
+
+    # 4. Operator without access to SSP knows exists=True but does not see unauthorized store/products details
+    check_isolated = await client.get(
+        "/api/v1/passports/check-batch-number?batch_number=Ф00121",
+        headers=op_boning_headers,
+    )
+    assert check_isolated.status_code == 200
+    d_iso = check_isolated.json()
+    assert d_iso["exists"] is True
+    assert d_iso["stores"] == []
+    assert d_iso["products"] == []
+    assert d_iso["latest_production_date"] is None

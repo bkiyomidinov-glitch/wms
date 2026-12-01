@@ -1,8 +1,10 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertCircle,
+  AlertTriangle,
   ArrowDownToLine,
   ArrowLeft,
   ArrowRight,
@@ -37,6 +39,7 @@ import {
 } from "@/lib/utils";
 import type {
   AcceptReceiptBatchResult,
+  BatchNumberCheckResult,
   InitialReceiptBatchResult,
   PassportRead,
   Product,
@@ -97,9 +100,8 @@ export function ReceivePage() {
   const [selectedProductsMap, setSelectedProductsMap] = useState<
     Record<string, SelectedDirectItem>
   >({});
-  const [batchNumber, setBatchNumber] = useState<string>(
-    `П-${new Date().toISOString().slice(0, 10).replace(/-/g, "")}`
-  );
+  const batchInputRef = useRef<HTMLInputElement>(null);
+  const [batchNumber, setBatchNumber] = useState<string>("");
   const [productionDate, setProductionDate] = useState<string>(
     new Date().toISOString().slice(0, 10)
   );
@@ -117,6 +119,9 @@ export function ReceivePage() {
   );
   const [notes, setNotes] = useState<string>("");
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [checkingBatch, setCheckingBatch] = useState<boolean>(false);
+  const [duplicateWarning, setDuplicateWarning] =
+    useState<BatchNumberCheckResult | null>(null);
   const [printingId, setPrintingId] = useState<string | null>(null);
   const [printingAll, setPrintingAll] = useState(false);
 
@@ -640,15 +645,65 @@ export function ReceivePage() {
     },
   });
 
-  const isBusy = directMutation.isPending || acceptMutation.isPending;
+  const isBusy = directMutation.isPending || acceptMutation.isPending || checkingBatch;
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMessage(null);
     if (mode === "accept") {
       acceptMutation.mutate();
-    } else {
+      return;
+    }
+
+    const cleanBatch = batchNumber.trim();
+    if (!storeId) {
+      setErrorMessage("Выберите склад приемки");
+      return;
+    }
+    if (!fromLocation.trim()) {
+      setErrorMessage("Выберите поставщика / источник");
+      return;
+    }
+    if (selectedDirectItems.length === 0) {
+      setErrorMessage("Выберите хотя бы один товар");
+      return;
+    }
+    if (!directItemsValid) {
+      setErrorMessage("Проверьте количество, состояние и обязательные поля по выбранным товарам");
+      return;
+    }
+    if (!cleanBatch) {
+      setErrorMessage("Укажите номер накладной / партии");
+      batchInputRef.current?.focus();
+      return;
+    }
+    if (!productionDate) {
+      setErrorMessage("Укажите дату выработки");
+      return;
+    }
+    if (!storageResponsible.trim()) {
+      setErrorMessage("Укажите ответственного за хранение");
+      return;
+    }
+
+    try {
+      setCheckingBatch(true);
+      const check = await apiRequest<BatchNumberCheckResult>(
+        `/api/v1/passports/check-batch-number?batch_number=${encodeURIComponent(cleanBatch)}`
+      );
+      if (check.exists) {
+        setDuplicateWarning(check);
+        return;
+      }
       directMutation.mutate();
+    } catch (err) {
+      setErrorMessage(
+        err instanceof ApiError || err instanceof Error
+          ? err.message
+          : "Не удалось проверить номер накладной"
+      );
+    } finally {
+      setCheckingBatch(false);
     }
   };
 
@@ -680,6 +735,8 @@ export function ReceivePage() {
     setSuccessResult(null);
     setSelectedProductsMap({});
     setSelectedPendingMap({});
+    setBatchNumber("");
+    setDuplicateWarning(null);
     setNotes("");
     setErrorMessage(null);
     if (initialPassportId) {
@@ -1528,11 +1585,12 @@ export function ReceivePage() {
                   Номер партии / накладная
                 </label>
                 <input
+                  ref={batchInputRef}
                   type="text"
                   required
                   value={batchNumber}
                   onChange={(e) => setBatchNumber(e.target.value)}
-                  placeholder="Например: П-20261124"
+                  placeholder="Например: Ф00121"
                   className="w-full h-11 px-3.5 bg-white border border-slate-300 rounded-xl text-base md:text-sm text-slate-800 focus:outline-none focus:border-[#8B1D1D]"
                 />
               </div>
@@ -1610,7 +1668,7 @@ export function ReceivePage() {
               {isBusy ? (
                 <>
                   <RotateCw className="w-5 h-5 animate-spin" />
-                  Оформление...
+                  {checkingBatch ? "Проверка накладной..." : "Оформление..."}
                 </>
               ) : mode === "accept" ? (
                 <>
@@ -1633,6 +1691,90 @@ export function ReceivePage() {
           </div>
         </div>
       </form>
+
+      {/* Duplicate Waybill / Batch Number Confirmation Modal */}
+      {duplicateWarning &&
+        createPortal(
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs">
+            <div
+              role="dialog"
+              aria-modal="true"
+              className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-md overflow-hidden p-5 sm:p-6 space-y-4"
+            >
+              <div className="flex items-start gap-3">
+                <div className="w-11 h-11 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center shrink-0">
+                  <AlertTriangle className="w-6 h-6" />
+                </div>
+                <div className="min-w-0 space-y-1">
+                  <h2 className="text-base sm:text-lg font-bold text-slate-900 leading-snug">
+                    Накладная «{duplicateWarning.batch_number}» уже существует
+                  </h2>
+                  <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
+                    Такой номер накладной уже зарегистрирован в базе данных (найдено партий:{" "}
+                    <strong className="text-slate-900">
+                      {duplicateWarning.exact_matches_count}
+                    </strong>
+                    ). Вы точно хотите продолжить оформление приемки с этим номером?
+                  </p>
+                </div>
+              </div>
+
+              {(duplicateWarning.stores.length > 0 ||
+                duplicateWarning.products.length > 0 ||
+                duplicateWarning.latest_production_date) && (
+                <div className="bg-amber-50/70 border border-amber-200 rounded-xl p-3 text-xs text-amber-950 space-y-1">
+                  {duplicateWarning.stores.length > 0 && (
+                    <div>
+                      <span className="text-amber-800">Склады:</span>{" "}
+                      <strong>{duplicateWarning.stores.join(", ")}</strong>
+                    </div>
+                  )}
+                  {duplicateWarning.products.length > 0 && (
+                    <div>
+                      <span className="text-amber-800">Товары:</span>{" "}
+                      <strong>{duplicateWarning.products.join(", ")}</strong>
+                    </div>
+                  )}
+                  {duplicateWarning.latest_production_date && (
+                    <div>
+                      <span className="text-amber-800">Дата выработки:</span>{" "}
+                      <strong>
+                        {formatProductionDate(duplicateWarning.latest_production_date)}
+                      </strong>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              <div className="grid grid-cols-2 gap-2.5 pt-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDuplicateWarning(null);
+                    requestAnimationFrame(() => {
+                      batchInputRef.current?.focus();
+                      batchInputRef.current?.select();
+                    });
+                  }}
+                  className="h-11 px-4 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-semibold text-sm transition-colors cursor-pointer"
+                >
+                  Изменить
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDuplicateWarning(null);
+                    directMutation.mutate();
+                  }}
+                  className="h-11 px-4 rounded-xl bg-[#8B1D1D] hover:bg-[#701515] text-white font-bold text-sm transition-colors cursor-pointer"
+                >
+                  Да, продолжить
+                </button>
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
     </div>
   );
 }
