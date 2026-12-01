@@ -32,6 +32,7 @@ from app.schemas.passport import (
     PassportProcessCreate,
     PassportRead,
     StorePassportInventorySummary,
+    WaybillPassportRead,
 )
 from app.services import passport_service
 
@@ -156,6 +157,18 @@ async def process_boning(
     """Совместимый маршрут переработки сырья с расчетом материального баланса потерь."""
     return await passport_service.process_passport(
         db, actor=current_user, source_passport_id=identifier, data=payload
+    )
+
+
+@router.get("/waybill-passport", response_model=WaybillPassportRead)
+async def get_waybill_passport_endpoint(
+    batch_number: str = Query(..., min_length=1),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> WaybillPassportRead:
+    """Паспорт накладной: все партии, суммарные остатки и история операций с учетом изоляции складов."""
+    return await passport_service.get_waybill_passport(
+        db, actor=current_user, batch_number=batch_number
     )
 
 

@@ -467,8 +467,20 @@ export function WarehouseDetailPage() {
                       </div>
                     </div>
 
-                    {/* Right Side Quick Dispatch Button */}
+                    {/* Right Side Quick Actions */}
                     <div className="flex items-center justify-end gap-2 shrink-0 pl-11 sm:pl-0">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          navigate(`/waybills/${encodeURIComponent(group.batchNumber)}`);
+                        }}
+                        className="h-9 sm:h-10 px-3 rounded-xl bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 text-xs sm:text-sm font-semibold flex items-center gap-1.5 shadow-2xs transition-colors cursor-pointer"
+                        title="Открыть паспорт накладной"
+                      >
+                        <Eye className="w-3.5 h-3.5" />
+                        <span>Паспорт</span>
+                      </button>
                       <button
                         type="button"
                         onClick={(e) => {

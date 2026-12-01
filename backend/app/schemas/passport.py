@@ -349,6 +349,29 @@ class BatchNumberCheckResult(BaseModel):
     latest_production_date: date | None = None
 
 
+class WaybillStoreBrief(BaseModel):
+    store_id: uuid.UUID
+    store_name: str
+    store_type: str
+    active_count: int = 0
+
+
+class WaybillPassportRead(BaseModel):
+    batch_number: str
+    qr_payload: str
+    total_passports: int
+    active_passports: int
+    in_transit_passports: int
+    totals_by_unit: dict[str, Decimal] = Field(default_factory=dict)
+    stores: list[WaybillStoreBrief] = Field(default_factory=list)
+    suppliers: list[str] = Field(default_factory=list)
+    states: list[str] = Field(default_factory=list)
+    responsibles: list[str] = Field(default_factory=list)
+    production_dates: list[date] = Field(default_factory=list)
+    passports: list[PassportRead] = Field(default_factory=list)
+    events: list[PassportEventRead] = Field(default_factory=list)
+
+
 class ProcessOutputItem(BaseModel):
     product_id: uuid.UUID
     qty: Decimal = Field(..., gt=0)

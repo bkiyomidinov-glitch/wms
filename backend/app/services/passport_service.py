@@ -32,6 +32,7 @@ from app.services.production.stock_query_service import (
     get_movements_feed,
     get_store_passport_inventory_summary,
     get_stores_overview_summary,
+    get_waybill_passport,
     list_all_passport_events,
 )
 from app.services.production.transfer_service import (
@@ -78,6 +79,7 @@ __all__ = [
     "process_boning",
     "get_stores_overview_summary",
     "get_store_passport_inventory_summary",
+    "get_waybill_passport",
     "get_movements_feed",
     "get_genealogy_tree",
     "list_all_passport_events",

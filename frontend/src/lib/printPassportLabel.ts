@@ -1,7 +1,7 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { QRCodeSVG } from "qrcode.react";
-import type { PassportRead } from "@/types/api";
+import type { PassportRead, WaybillPassportRead } from "@/types/api";
 import { formatProductionDate, formatQty } from "@/lib/utils";
 
 function escapeHtml(text: string | null | undefined): string {
@@ -369,4 +369,183 @@ export async function printPassportLabels(passports: PassportRead[]): Promise<vo
  */
 export async function printPassportLabel(passport: PassportRead): Promise<void> {
   await printPassportLabels([passport]);
+}
+
+/**
+ * Печать этикетки паспорта накладной с QR-кодом DOC:<batch_number> (100x65 мм, TSC DC2700).
+ */
+export async function printWaybillLabel(waybill: WaybillPassportRead): Promise<void> {
+  const logoSrc = await resolveLogoDataUrl("/pokiza-label-logo.jfif");
+  const qrPayload = waybill.qr_payload || `DOC:${waybill.batch_number}`;
+  const totalsStr =
+    Object.entries(waybill.totals_by_unit || {})
+      .map(([u, v]) => formatLabelQty(v, u))
+      .join(" + ") || "0";
+  const storesStr =
+    waybill.stores.length > 0 ? waybill.stores.map((s) => s.store_name).join(", ") : "—";
+  const datesStr =
+    waybill.production_dates.length > 0
+      ? waybill.production_dates.map(formatProductionDate).join(", ")
+      : "—";
+  const responsiblesStr =
+    waybill.responsibles.length > 0 ? waybill.responsibles.join(", ") : "—";
+  const productsPreview = Array.from(
+    new Set(waybill.passports.map((p) => p.product_name).filter(Boolean))
+  ).join(", ");
+
+  const qrSvgMarkup = renderToStaticMarkup(
+    createElement(QRCodeSVG, {
+      value: qrPayload,
+      size: 72,
+      level: "M",
+      bgColor: "#ffffff",
+      fgColor: "#000000",
+      marginSize: 1,
+    })
+  );
+
+  const html = `<!DOCTYPE html>
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8" />
+    <title></title>
+    <style>
+      @page { size: 100mm 65mm; margin: 0 !important; }
+      * { box-sizing: border-box; }
+      html, body {
+        margin: 0 !important;
+        padding: 0 !important;
+        width: 100mm;
+        height: 65mm;
+        background: #ffffff;
+        color: #000000;
+        font-family: "Segoe UI", Arial, Helvetica, sans-serif;
+        overflow: hidden;
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+      }
+      .label-sheet {
+        width: 100mm;
+        height: 65mm;
+        padding: 2mm;
+        background: #ffffff;
+      }
+      table.label-grid {
+        width: 100%;
+        height: 100%;
+        border-collapse: collapse;
+        table-layout: fixed;
+        border: 1.5px solid #000000;
+      }
+      table.label-grid td {
+        border: 1.2px solid #000000;
+        padding: 0;
+        vertical-align: middle;
+        color: #000000;
+      }
+      .logo-cell { text-align: center; padding: 2px !important; }
+      .logo-img { width: 100%; max-width: 28mm; max-height: 14mm; object-fit: contain; display: block; margin: 0 auto; }
+      .title-cell { padding: 2px 6px !important; text-align: left; }
+      .title-sub { font-size: 9px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.4px; }
+      .title-main { font-size: 13px; font-weight: 800; font-family: Consolas, monospace; margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .qr-cell { text-align: center; padding: 2px !important; }
+      .qr-wrap { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; }
+      .qr-caption { font-size: 7px; font-weight: 800; font-family: Consolas, monospace; max-width: 24mm; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .field-label { padding: 1px 6px !important; font-size: 10.5px; font-weight: 700; white-space: nowrap; }
+      .field-value { padding: 1px 6px !important; font-size: 11px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    </style>
+  </head>
+  <body>
+    <div class="label-sheet">
+      <table class="label-grid">
+        <colgroup>
+          <col style="width: 30%;" />
+          <col style="width: 44%;" />
+          <col style="width: 26%;" />
+        </colgroup>
+        <tbody>
+          <tr>
+            <td class="logo-cell"><img class="logo-img" src="${logoSrc}" alt="POKIZA" /></td>
+            <td class="title-cell">
+              <div class="title-sub">Паспорт накладной</div>
+              <div class="title-main">${escapeHtml(waybill.batch_number)}</div>
+            </td>
+            <td rowspan="2" class="qr-cell">
+              <div class="qr-wrap">
+                ${qrSvgMarkup}
+                <div class="qr-caption">${escapeHtml(qrPayload)}</div>
+              </div>
+            </td>
+          </tr>
+          <tr>
+            <td class="field-label">Партий / Ост.</td>
+            <td class="field-value">${waybill.active_passports} из ${waybill.total_passports} • ${escapeHtml(totalsStr)}</td>
+          </tr>
+          <tr>
+            <td class="field-label">Продукция</td>
+            <td colspan="2" class="field-value">${escapeHtml(productsPreview || "—")}</td>
+          </tr>
+          <tr>
+            <td class="field-label">Склад</td>
+            <td colspan="2" class="field-value">${escapeHtml(storesStr)}</td>
+          </tr>
+          <tr>
+            <td class="field-label">Дата выработки</td>
+            <td colspan="2" class="field-value">${escapeHtml(datesStr)}</td>
+          </tr>
+          <tr>
+            <td class="field-label">Ответственный</td>
+            <td colspan="2" class="field-value">${escapeHtml(responsiblesStr)}</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </body>
+</html>`;
+
+  const iframe = document.createElement("iframe");
+  iframe.style.position = "fixed";
+  iframe.style.left = "-10000px";
+  iframe.style.top = "0";
+  iframe.style.width = "100mm";
+  iframe.style.height = "65mm";
+  iframe.style.border = "0";
+  iframe.style.opacity = "0";
+  iframe.style.pointerEvents = "none";
+  document.body.appendChild(iframe);
+
+  const doc = iframe.contentDocument || iframe.contentWindow?.document;
+  const win = iframe.contentWindow;
+  if (!doc || !win) {
+    document.body.removeChild(iframe);
+    return;
+  }
+
+  doc.open();
+  doc.write(html);
+  doc.close();
+
+  const img = doc.querySelector("img.logo-img") as HTMLImageElement | null;
+  if (img && !img.complete) {
+    await new Promise<void>((resolve) => {
+      const t = window.setTimeout(resolve, 1500);
+      img.onload = () => {
+        window.clearTimeout(t);
+        resolve();
+      };
+      img.onerror = () => {
+        window.clearTimeout(t);
+        resolve();
+      };
+    });
+  }
+
+  await new Promise<void>((r) => window.setTimeout(r, 60));
+  const cleanup = () => {
+    if (iframe.parentNode) iframe.parentNode.removeChild(iframe);
+  };
+  win.onafterprint = cleanup;
+  window.setTimeout(cleanup, 60_000);
+  win.focus();
+  win.print();
 }
