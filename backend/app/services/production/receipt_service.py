@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from decimal import Decimal
 
 from sqlalchemy import select
@@ -18,7 +18,12 @@ from app.models.passport import Passport, PassportEvent
 from app.models.product import Product
 from app.models.store import Store
 from app.models.user import User
-from app.schemas.passport import InitialReceiptCreate, PassportRead
+from app.schemas.passport import (
+    InitialReceiptBatchCreate,
+    InitialReceiptBatchResult,
+    InitialReceiptCreate,
+    PassportRead,
+)
 from app.services.production.common import (
     calc_store_product_balance,
     fmt_qty,
@@ -41,54 +46,54 @@ async def generate_next_root_code(db: AsyncSession) -> str:
     return str(max_num + 1)
 
 
-async def create_initial_receipt(
-    db: AsyncSession, actor: User, data: InitialReceiptCreate
-) -> PassportRead:
-    """
-    Прямая приемка новой партии товара на любой доступный сотруднику склад (ССП, Склад сырья, Обвалка, СГП).
-    Строго проверяет:
-    - Право can_inbound (403)
-    - Доступ к целевому складу (403)
-    - Валидацию целого числа для штучных товаров (pcs)
-    - Сохранение всех 10 полей в снимке событий
-    """
+async def _get_inbound_store(db: AsyncSession, actor: User, store_id: uuid.UUID) -> Store:
+    """Проверяет право can_inbound, существование склада и доступ к нему."""
     if not actor.has_permission("can_inbound"):
         raise PermissionDeniedError("Нет прав на выполнение приемки (can_inbound)")
 
-    store_res = await db.execute(select(Store).where(Store.id == data.store_id))
+    store_res = await db.execute(select(Store).where(Store.id == store_id))
     store = store_res.scalar_one_or_none()
     if not store:
         raise NotFoundError("Склад не найден")
 
-    # Проверка доступа к складу
-    if not actor.has_store_access(data.store_id):
+    if not actor.has_store_access(store_id):
         raise PermissionDeniedError("Нет доступа к указанному складу")
+    return store
 
-    prod_res = await db.execute(
-        select(Product).where(Product.id == data.product_id).options(selectinload(Product.base_unit))
-    )
-    product = prod_res.scalar_one_or_none()
-    if not product:
-        raise NotFoundError("Товар не найден")
 
-    # Валидация штучного товара: строго целое число
+async def _create_initial_receipt_record(
+    db: AsyncSession,
+    *,
+    actor: User,
+    store: Store,
+    product: Product,
+    code: str,
+    qty: Decimal,
+    state: str,
+    product_type: str,
+    batch_number: str,
+    production_date: date,
+    storage_responsible: str,
+    from_location_name: str,
+    custom_attributes: dict[str, object],
+    notes: str | None,
+    balance_before: Decimal,
+    now_utc: datetime,
+) -> tuple[uuid.UUID, Decimal]:
+    """Валидирует и создает одну партию + событие первичной приемки без commit."""
     if product.base_unit and product.base_unit.code == "pcs":
-        if data.qty % 1 != 0 or data.qty <= 0:
+        if qty % 1 != 0 or qty <= 0:
             raise DomainValidationError(
                 f"Для штучного товара «{product.name}» количество должно быть строго положительным целым числом."
             )
-    elif data.qty <= Decimal("0.000"):
+    elif qty <= Decimal("0.000"):
         raise DomainValidationError("Количество принимаемой продукции должно быть больше нуля.")
 
-    code = await generate_next_root_code(db)
     normalized_attrs = validate_product_configured_attributes(
-        product, "INBOUND", data.custom_attributes
+        product, "INBOUND", custom_attributes
     )
     qr_payload = f"PKZ:{code}"
-    now_utc = datetime.now(timezone.utc)
-
-    balance_before = await calc_store_product_balance(db, store.id, product.id)
-    balance_after = balance_before + data.qty
+    balance_after = balance_before + qty
 
     initial_status = (
         PassportStatus.IN_PRODUCTION.value
@@ -107,15 +112,15 @@ async def create_initial_receipt(
         processing_act_id=None,
         child_seq=0,
         product_id=product.id,
-        batch_number=data.batch_number.strip(),
-        production_date=data.production_date,
-        current_state=data.state.strip(),
-        current_product_type=data.product_type.strip(),
-        initial_qty=data.qty,
-        current_qty=data.qty,
+        batch_number=batch_number.strip(),
+        production_date=production_date,
+        current_state=state.strip(),
+        current_product_type=product_type.strip(),
+        initial_qty=qty,
+        current_qty=qty,
         current_store_id=store.id,
         pending_target_store_id=None,
-        current_storage_responsible=data.storage_responsible.strip(),
+        current_storage_responsible=storage_responsible.strip(),
         status=initial_status,
         custom_attributes=normalized_attrs,
         created_by_operator_id=actor.id,
@@ -129,29 +134,136 @@ async def create_initial_receipt(
     event = PassportEvent(
         passport_id=passport.id,
         event_type=PassportEventType.INITIAL_RECEIPT.value,
-        state_snapshot=data.state.strip(),
-        product_type_snapshot=data.product_type.strip(),
+        state_snapshot=state.strip(),
+        product_type_snapshot=product_type.strip(),
         product_name_snapshot=product.name,
         barcode_qr_snapshot=f"{product.barcode} / {qr_payload}",
-        qty_snapshot=data.qty,
+        qty_snapshot=qty,
         qty_delta=Decimal("0.000"),
-        batch_number_snapshot=data.batch_number.strip(),
-        production_date_snapshot=data.production_date,
-        storage_responsible_snapshot=data.storage_responsible.strip(),
+        batch_number_snapshot=batch_number.strip(),
+        production_date_snapshot=production_date,
+        storage_responsible_snapshot=storage_responsible.strip(),
         registered_at=now_utc,
         operator_id=actor.id,
         operator_name_snapshot=actor.full_name,
         to_location_name=store.name,
         to_store_id=store.id,
-        from_location_name=data.from_location_name.strip() if data.from_location_name else "Поставщик сырья",
+        from_location_name=from_location_name.strip() if from_location_name else "Поставщик сырья",
         from_store_id=None,
         balance_before_store=balance_before,
         balance_after_store=balance_after,
         state_changed_from=None,
-        notes=data.notes,
+        notes=notes,
         custom_attributes=normalized_attrs,
     )
     db.add(event)
+    return passport.id, balance_after
+
+
+async def create_initial_receipt(
+    db: AsyncSession, actor: User, data: InitialReceiptCreate
+) -> PassportRead:
+    """
+    Прямая приемка новой партии товара на любой доступный сотруднику склад (ССП, Склад сырья, Обвалка, СГП).
+    Строго проверяет:
+    - Право can_inbound (403)
+    - Доступ к целевому складу (403)
+    - Валидацию целого числа для штучных товаров (pcs)
+    - Сохранение всех 10 полей в снимке событий
+    """
+    store = await _get_inbound_store(db, actor, data.store_id)
+
+    prod_res = await db.execute(
+        select(Product).where(Product.id == data.product_id).options(selectinload(Product.base_unit))
+    )
+    product = prod_res.scalar_one_or_none()
+    if not product:
+        raise NotFoundError("Товар не найден")
+
+    code = await generate_next_root_code(db)
+    balance_before = await calc_store_product_balance(db, store.id, product.id)
+    passport_id, _ = await _create_initial_receipt_record(
+        db,
+        actor=actor,
+        store=store,
+        product=product,
+        code=code,
+        qty=data.qty,
+        state=data.state,
+        product_type=data.product_type,
+        batch_number=data.batch_number,
+        production_date=data.production_date,
+        storage_responsible=data.storage_responsible,
+        from_location_name=data.from_location_name,
+        custom_attributes=data.custom_attributes,
+        notes=data.notes,
+        balance_before=balance_before,
+        now_utc=datetime.now(timezone.utc),
+    )
     await db.commit()
 
-    return serialize_passport(await get_passport_by_id(db, passport.id))
+    return serialize_passport(await get_passport_by_id(db, passport_id))
+
+
+async def create_initial_receipt_batch(
+    db: AsyncSession, actor: User, data: InitialReceiptBatchCreate
+) -> InitialReceiptBatchResult:
+    """Атомарная многопозиционная первичная приемка нескольких товаров от поставщика."""
+    store = await _get_inbound_store(db, actor, data.store_id)
+
+    unique_pids = list({item.product_id for item in data.items})
+    prod_res = await db.execute(
+        select(Product)
+        .where(Product.id.in_(unique_pids))
+        .options(selectinload(Product.base_unit))
+    )
+    products_by_id = {p.id: p for p in prod_res.scalars().all()}
+
+    for item in data.items:
+        if item.product_id not in products_by_id:
+            raise NotFoundError("Один из выбранных товаров не найден")
+
+    next_code_num = int(await generate_next_root_code(db))
+    default_type = "Г.П." if store.store_type == StoreType.FGS_WAREHOUSE.value else "Сырье пром."
+    now_utc = datetime.now(timezone.utc)
+    running_balances: dict[uuid.UUID, Decimal] = {}
+    created_ids: list[uuid.UUID] = []
+
+    for item in data.items:
+        product = products_by_id[item.product_id]
+        if product.id not in running_balances:
+            running_balances[product.id] = await calc_store_product_balance(
+                db, store.id, product.id
+            )
+        bal_before = running_balances[product.id]
+
+        pid, bal_after = await _create_initial_receipt_record(
+            db,
+            actor=actor,
+            store=store,
+            product=product,
+            code=str(next_code_num),
+            qty=item.qty,
+            state=item.state,
+            product_type=(item.product_type or "").strip() or default_type,
+            batch_number=(item.batch_number or "").strip() or data.batch_number,
+            production_date=item.production_date or data.production_date,
+            storage_responsible=data.storage_responsible,
+            from_location_name=data.from_location_name,
+            custom_attributes=item.custom_attributes,
+            notes=data.notes,
+            balance_before=bal_before,
+            now_utc=now_utc,
+        )
+        running_balances[product.id] = bal_after
+        next_code_num += 1
+        created_ids.append(pid)
+
+    await db.commit()
+    received_passports = [
+        serialize_passport(await get_passport_by_id(db, pid)) for pid in created_ids
+    ]
+    return InitialReceiptBatchResult(
+        received_passports=received_passports,
+        total_items=len(received_passports),
+    )

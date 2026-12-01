@@ -21,6 +21,8 @@ from app.models.product import Product
 from app.models.store import Store
 from app.models.user import User
 from app.schemas.passport import (
+    AcceptReceiptBatchCreate,
+    AcceptReceiptBatchResult,
     ConsumedBatchBrief,
     DispatchByProductCreate,
     DispatchByProductResult,
@@ -370,6 +372,102 @@ async def list_in_transit_passports(
     return [serialize_passport(p) for p in res.scalars().all()]
 
 
+async def _apply_accept_passport_record(
+    db: AsyncSession,
+    *,
+    actor: User,
+    passport: Passport,
+    target_store: Store,
+    orig_store: Store,
+    actual_qty_at_receipt: Decimal,
+    state_at_receipt: str,
+    storage_responsible: str,
+    notes: str | None,
+    custom_attributes: dict[str, object],
+    balance_before: Decimal,
+    now_utc: datetime,
+) -> tuple[uuid.UUID, Decimal, uuid.UUID | None]:
+    """Применяет приемку (IN_TRANSIT -> IN_STOCK/IN_PRODUCTION) к одной ячейке без commit."""
+    if passport.status != PassportStatus.IN_TRANSIT.value:
+        raise DomainValidationError(
+            f"Невозможно принять ячейку № {passport.passport_code} в статусе {passport.status}. Ячейка должна быть IN_TRANSIT."
+        )
+
+    if not passport.pending_target_store_id:
+        raise DomainValidationError("У перемещаемой ячейки не указан целевой склад.")
+
+    if not actor.has_store_access(passport.pending_target_store_id):
+        raise PermissionDeniedError("Нет доступа к целевому складу для завершения приемки.")
+
+    product = passport.product
+    if product and product.base_unit and product.base_unit.code == "pcs":
+        if actual_qty_at_receipt % 1 != 0 or actual_qty_at_receipt <= 0:
+            raise DomainValidationError(
+                f"Для штучного товара «{product.name}» количество должно быть строго целым числом."
+            )
+
+    normalized_attrs = validate_product_configured_attributes(
+        product, "INBOUND", custom_attributes
+    )
+
+    old_state = passport.current_state
+    new_state = state_at_receipt.strip()
+    state_changed_from = old_state if old_state != new_state else None
+
+    old_qty = passport.current_qty
+    new_qty = actual_qty_at_receipt
+    qty_delta = new_qty - old_qty
+
+    new_status = (
+        PassportStatus.IN_PRODUCTION.value
+        if target_store.store_type == StoreType.PRODUCTION.value
+        else PassportStatus.IN_STOCK.value
+    )
+    balance_after = balance_before + new_qty
+
+    passport.current_store_id = target_store.id
+    passport.current_store = target_store
+    passport.pending_target_store_id = None
+    passport.pending_target_store = None
+    passport.arrived_at_store_at = now_utc
+    passport.status = new_status
+    passport.current_state = new_state
+    passport.current_qty = new_qty
+    passport.current_storage_responsible = storage_responsible.strip()
+    if normalized_attrs:
+        passport.custom_attributes = {**(passport.custom_attributes or {}), **normalized_attrs}
+    passport.updated_at = now_utc
+
+    event = PassportEvent(
+        passport_id=passport.id,
+        dispatch_group_id=passport.dispatch_group_id,
+        event_type=PassportEventType.ACCEPT_RECEIPT.value,
+        state_snapshot=new_state,
+        product_type_snapshot=passport.current_product_type,
+        product_name_snapshot=product.name,
+        barcode_qr_snapshot=f"{product.barcode} / {passport.qr_payload}",
+        qty_snapshot=new_qty,
+        qty_delta=qty_delta,
+        batch_number_snapshot=passport.batch_number,
+        production_date_snapshot=passport.production_date,
+        storage_responsible_snapshot=storage_responsible.strip(),
+        registered_at=now_utc,
+        operator_id=actor.id,
+        operator_name_snapshot=actor.full_name,
+        to_location_name=target_store.name,
+        to_store_id=target_store.id,
+        from_location_name=orig_store.name,
+        from_store_id=orig_store.id,
+        balance_before_store=balance_before,
+        balance_after_store=balance_after,
+        state_changed_from=state_changed_from,
+        notes=notes,
+        custom_attributes=normalized_attrs,
+    )
+    db.add(event)
+    return passport.id, balance_after, passport.dispatch_group_id
+
+
 async def accept_passport_receipt(
     db: AsyncSession, actor: User, passport_id: uuid.UUID, data: PassportAcceptReceiptCreate
 ) -> PassportRead:
@@ -410,81 +508,129 @@ async def accept_passport_receipt(
     orig_store_res = await db.execute(select(Store).where(Store.id == passport.current_store_id))
     orig_store = orig_store_res.scalar_one()
 
-    product = passport.product
-    if product and product.base_unit and product.base_unit.code == "pcs":
-        if data.actual_qty_at_receipt % 1 != 0 or data.actual_qty_at_receipt <= 0:
-            raise DomainValidationError(
-                f"Для штучного товара «{product.name}» количество должно быть строго целым числом."
-            )
-
-    normalized_attrs = validate_product_configured_attributes(
-        product, "INBOUND", data.custom_attributes
-    )
-
-    old_state = passport.current_state
-    new_state = data.state_at_receipt.strip()
-    state_changed_from = old_state if old_state != new_state else None
-
-    old_qty = passport.current_qty
-    new_qty = data.actual_qty_at_receipt
-    qty_delta = new_qty - old_qty
-
-    new_status = (
-        PassportStatus.IN_PRODUCTION.value
-        if target_store.store_type == StoreType.PRODUCTION.value
-        else PassportStatus.IN_STOCK.value
-    )
-
-    balance_before = await calc_store_product_balance(db, target_store.id, product.id)
-    balance_after = balance_before + new_qty
-
-    now_utc = datetime.now(timezone.utc)
-
-    passport.current_store_id = target_store.id
-    passport.current_store = target_store
-    passport.pending_target_store_id = None
-    passport.pending_target_store = None
-    passport.arrived_at_store_at = now_utc
-    passport.status = new_status
-    passport.current_state = new_state
-    passport.current_qty = new_qty
-    passport.current_storage_responsible = data.storage_responsible.strip()
-    if normalized_attrs:
-        passport.custom_attributes = {**(passport.custom_attributes or {}), **normalized_attrs}
-    passport.updated_at = now_utc
-
-    event = PassportEvent(
-        passport_id=passport.id,
-        event_type=PassportEventType.ACCEPT_RECEIPT.value,
-        state_snapshot=new_state,
-        product_type_snapshot=passport.current_product_type,
-        product_name_snapshot=product.name,
-        barcode_qr_snapshot=f"{product.barcode} / {passport.qr_payload}",
-        qty_snapshot=new_qty,
-        qty_delta=qty_delta,
-        batch_number_snapshot=passport.batch_number,
-        production_date_snapshot=passport.production_date,
-        storage_responsible_snapshot=data.storage_responsible.strip(),
-        registered_at=now_utc,
-        operator_id=actor.id,
-        operator_name_snapshot=actor.full_name,
-        to_location_name=target_store.name,
-        to_store_id=target_store.id,
-        from_location_name=orig_store.name,
-        from_store_id=orig_store.id,
-        balance_before_store=balance_before,
-        balance_after_store=balance_after,
-        state_changed_from=state_changed_from,
+    balance_before = await calc_store_product_balance(db, target_store.id, passport.product.id)
+    _, _, dispatch_group_id = await _apply_accept_passport_record(
+        db,
+        actor=actor,
+        passport=passport,
+        target_store=target_store,
+        orig_store=orig_store,
+        actual_qty_at_receipt=data.actual_qty_at_receipt,
+        state_at_receipt=data.state_at_receipt,
+        storage_responsible=data.storage_responsible,
         notes=data.notes,
-        custom_attributes=normalized_attrs,
+        custom_attributes=data.custom_attributes,
+        balance_before=balance_before,
+        now_utc=datetime.now(timezone.utc),
     )
-    db.add(event)
+
     await db.flush()
-    if passport.dispatch_group_id:
-        await _sync_dispatch_group_status(db, passport.dispatch_group_id)
+    if dispatch_group_id:
+        await _sync_dispatch_group_status(db, dispatch_group_id)
     await db.commit()
 
     return serialize_passport(await get_passport_by_id(db, passport.id))
+
+
+async def accept_passport_receipt_batch(
+    db: AsyncSession, actor: User, data: AcceptReceiptBatchCreate
+) -> AcceptReceiptBatchResult:
+    """Атомарная многопозиционная приемка выбранных входящих партий одним запросом."""
+    if not actor.has_permission("can_inbound"):
+        raise PermissionDeniedError("Нет прав на выполнение приемки (can_inbound)")
+
+    seen_ids: set[uuid.UUID] = set()
+    requested_ids: list[uuid.UUID] = []
+    for item in data.items:
+        if item.passport_id in seen_ids:
+            raise BadRequestError("Дублирующаяся партия в списке приемки.")
+        seen_ids.add(item.passport_id)
+        requested_ids.append(item.passport_id)
+
+    stmt = (
+        select(Passport)
+        .where(Passport.id.in_(requested_ids))
+        .options(
+            selectinload(Passport.parent_passport),
+            selectinload(Passport.product).selectinload(Product.base_unit),
+            selectinload(Passport.current_store),
+            selectinload(Passport.pending_target_store),
+        )
+        .with_for_update()
+    )
+    passports = list((await db.execute(stmt)).scalars().all())
+    by_id = {p.id: p for p in passports}
+
+    store_ids: set[uuid.UUID] = set()
+    for pid in requested_ids:
+        p = by_id.get(pid)
+        if not p:
+            raise NotFoundError("Одна из выбранных партий не найдена")
+        if p.status != PassportStatus.IN_TRANSIT.value:
+            raise DomainValidationError(
+                f"Партия № {p.passport_code} уже не находится в пути (статус: {p.status})."
+            )
+        if not p.pending_target_store_id:
+            raise DomainValidationError(
+                f"У партии № {p.passport_code} не указан целевой склад."
+            )
+        if not actor.has_store_access(p.pending_target_store_id):
+            raise PermissionDeniedError(
+                f"Нет доступа к целевому складу для приемки партии № {p.passport_code}."
+            )
+        store_ids.add(p.pending_target_store_id)
+        store_ids.add(p.current_store_id)
+
+    stores_res = await db.execute(select(Store).where(Store.id.in_(list(store_ids))))
+    stores_by_id = {s.id: s for s in stores_res.scalars().all()}
+
+    now_utc = datetime.now(timezone.utc)
+    running_balances: dict[tuple[uuid.UUID, uuid.UUID], Decimal] = {}
+    affected_group_ids: set[uuid.UUID] = set()
+    accepted_ids: list[uuid.UUID] = []
+
+    for item in data.items:
+        p = by_id[item.passport_id]
+        target_store = stores_by_id[p.pending_target_store_id]  # type: ignore[index]
+        orig_store = stores_by_id[p.current_store_id]
+        bal_key = (target_store.id, p.product_id)
+        if bal_key not in running_balances:
+            running_balances[bal_key] = await calc_store_product_balance(
+                db, target_store.id, p.product_id
+            )
+        bal_before = running_balances[bal_key]
+
+        pid_done, bal_after, group_id = await _apply_accept_passport_record(
+            db,
+            actor=actor,
+            passport=p,
+            target_store=target_store,
+            orig_store=orig_store,
+            actual_qty_at_receipt=item.actual_qty_at_receipt,
+            state_at_receipt=item.state_at_receipt,
+            storage_responsible=data.storage_responsible,
+            notes=data.notes,
+            custom_attributes=item.custom_attributes,
+            balance_before=bal_before,
+            now_utc=now_utc,
+        )
+        running_balances[bal_key] = bal_after
+        accepted_ids.append(pid_done)
+        if group_id:
+            affected_group_ids.add(group_id)
+
+    await db.flush()
+    for gid in affected_group_ids:
+        await _sync_dispatch_group_status(db, gid)
+    await db.commit()
+
+    accepted_reads = [
+        serialize_passport(await get_passport_by_id(db, pid)) for pid in accepted_ids
+    ]
+    return AcceptReceiptBatchResult(
+        accepted_passports=accepted_reads,
+        accepted_count=len(accepted_reads),
+    )
 
 
 async def dispatch_by_product(
