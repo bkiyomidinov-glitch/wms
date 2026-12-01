@@ -548,7 +548,7 @@ export function ProductsCatalogPage() {
             </TableBody>
           </Table>
           </div>
-          {products.length > pageSize && (
+          {products.length > 0 && (
             <PaginationControls
               currentPage={page}
               totalItems={products.length}

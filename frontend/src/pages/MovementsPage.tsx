@@ -402,16 +402,16 @@ export function MovementsPage() {
           {/* Desktop Table (>= 768px) */}
           <div className="hidden md:block overflow-x-auto">
             <table className="w-full text-left text-xs border-collapse">
-              <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 font-bold uppercase tracking-wider text-[11px]">
+              <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 font-bold uppercase tracking-wider text-[10px] xl:text-[11px]">
                 <tr>
-                  <th className="px-4 py-3.5 whitespace-nowrap">Дата и время</th>
-                  <th className="px-4 py-3.5 whitespace-nowrap">Операция</th>
-                  <th className="px-4 py-3.5 whitespace-nowrap">Партия</th>
-                  <th className="px-4 py-3.5">Товар и состояние</th>
-                  <th className="px-4 py-3.5">Маршрут / Примечание</th>
-                  <th className="px-4 py-3.5 text-right whitespace-nowrap">Кол-во</th>
-                  <th className="px-4 py-3.5 text-right whitespace-nowrap">Остаток (было → стало)</th>
-                  <th className="px-4 py-3.5 whitespace-nowrap">Оператор</th>
+                  <th className="px-2.5 xl:px-3.5 py-3 whitespace-nowrap">Дата</th>
+                  <th className="px-2.5 xl:px-3.5 py-3">Операция</th>
+                  <th className="px-2.5 xl:px-3.5 py-3 whitespace-nowrap">Партия</th>
+                  <th className="px-2.5 xl:px-3.5 py-3">Товар</th>
+                  <th className="px-2.5 xl:px-3.5 py-3">Маршрут / Примечание</th>
+                  <th className="px-2.5 xl:px-3.5 py-3 text-right whitespace-nowrap">Кол-во</th>
+                  <th className="px-2.5 xl:px-3.5 py-3 text-right whitespace-nowrap">Остаток</th>
+                  <th className="px-2.5 xl:px-3.5 py-3">Оператор</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -420,6 +420,10 @@ export function MovementsPage() {
                     label: m.event_type,
                     badge: "bg-slate-100 text-slate-700 border-slate-200",
                   };
+                  const formattedDt = formatDushanbeDateTime(m.registered_at);
+                  const [datePart, timePart] = formattedDt.includes(",")
+                    ? formattedDt.split(",").map((s) => s.trim())
+                    : [formattedDt, ""];
 
                   return (
                     <tr
@@ -427,29 +431,30 @@ export function MovementsPage() {
                       onClick={() => setActiveItemForDetail(m)}
                       className="hover:bg-slate-50/80 transition-colors cursor-pointer align-top"
                     >
-                      <td className="px-4 py-3 font-mono text-[11px] text-slate-500 whitespace-nowrap">
-                        {formatDushanbeDateTime(m.registered_at)}
+                      <td className="px-2.5 xl:px-3.5 py-2.5 font-mono text-[11px] text-slate-600 whitespace-nowrap leading-tight">
+                        <div>{datePart}</div>
+                        {timePart && <div className="text-[10px] text-slate-400">{timePart}</div>}
                       </td>
 
-                      <td className="px-4 py-3 whitespace-nowrap">
+                      <td className="px-2.5 xl:px-3.5 py-2.5">
                         <div className="flex flex-col items-start gap-1">
                           <span
                             className={cn(
-                              "px-2 py-0.5 rounded text-[11px] font-semibold border",
+                              "px-2 py-0.5 rounded text-[11px] font-semibold border leading-tight",
                               evMeta.badge
                             )}
                           >
                             {evMeta.label}
                           </span>
                           {m.fifo_bypassed && (
-                            <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-amber-50 text-amber-800 border border-amber-300">
+                            <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-amber-50 text-amber-800 border border-amber-300 leading-tight">
                               В обход № {m.recommended_passport_code || "..."}
                             </span>
                           )}
                         </div>
                       </td>
 
-                      <td className="px-4 py-3 whitespace-nowrap">
+                      <td className="px-2.5 xl:px-3.5 py-2.5 whitespace-nowrap">
                         <button
                           type="button"
                           onClick={(e) => {
@@ -464,39 +469,44 @@ export function MovementsPage() {
                         </button>
                       </td>
 
-                      <td className="px-4 py-3">
-                        <div className="font-semibold text-slate-900">{m.product_name}</div>
-                        <div className="text-[11px] text-slate-500">
+                      <td className="px-2.5 xl:px-3.5 py-2.5 min-w-[100px]">
+                        <div className="font-semibold text-slate-900 leading-tight">{m.product_name}</div>
+                        <div className="text-[11px] text-slate-500 mt-0.5 leading-tight">
                           {m.state_snapshot || "—"}
                           {m.state_changed_from ? ` (с ${m.state_changed_from})` : ""}
                         </div>
                       </td>
 
-                      <td className="px-4 py-3 max-w-xs">
-                        <div className="flex items-center gap-1 text-slate-700 flex-wrap">
-                          <span className="font-medium">{m.from_location_name}</span>
+                      <td className="px-2.5 xl:px-3.5 py-2.5 min-w-[130px] max-w-[220px]">
+                        <div className="flex items-center gap-1 text-slate-700 flex-wrap leading-tight">
+                          <span className="font-medium break-words">{m.from_location_name}</span>
                           <ArrowRight className="w-3 h-3 text-slate-400 shrink-0" />
-                          <span className="font-semibold text-slate-900">{m.to_location_name}</span>
+                          <span className="font-semibold text-slate-900 break-words">{m.to_location_name}</span>
                         </div>
                         {m.notes && (
-                          <div className="text-[11px] text-slate-400 truncate mt-0.5" title={m.notes}>
+                          <div className="text-[11px] text-slate-400 line-clamp-1 mt-0.5" title={m.notes}>
                             {m.notes}
                           </div>
                         )}
                       </td>
 
-                      <td className="px-4 py-3 text-right font-mono font-bold text-slate-900 whitespace-nowrap">
+                      <td className="px-2.5 xl:px-3.5 py-2.5 text-right font-mono font-bold text-slate-900 whitespace-nowrap">
                         {formatQty(m.qty_snapshot, m.unit_name)}
                       </td>
 
-                      <td className="px-4 py-3 text-right font-mono text-[11px] text-slate-600 whitespace-nowrap">
-                        {formatQty(m.balance_before_store)} →{" "}
+                      <td
+                        className="px-2.5 xl:px-3.5 py-2.5 text-right font-mono text-[11px] text-slate-600 whitespace-nowrap"
+                        title="Остаток на складе: было → стало"
+                      >
+                        <div className="text-slate-400 text-[10px]">
+                          {formatQty(m.balance_before_store)} →
+                        </div>
                         <strong className="text-slate-900">
                           {formatQty(m.balance_after_store, m.unit_name)}
                         </strong>
                       </td>
 
-                      <td className="px-4 py-3 text-slate-700 whitespace-nowrap">
+                      <td className="px-2.5 xl:px-3.5 py-2.5 text-slate-700 leading-tight">
                         {m.operator_name}
                       </td>
                     </tr>

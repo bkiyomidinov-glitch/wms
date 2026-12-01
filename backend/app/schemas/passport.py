@@ -296,6 +296,49 @@ class PassportAcceptReceiptCreate(BaseModel):
     custom_attributes: dict[str, Any] = Field(default_factory=dict)
 
 
+class InitialReceiptBatchItemInput(BaseModel):
+    product_id: uuid.UUID
+    qty: Decimal = Field(..., gt=0)
+    state: str = Field(default="Охлажденное", min_length=1)
+    product_type: str | None = None
+    batch_number: str | None = None
+    production_date: date | None = None
+    custom_attributes: dict[str, Any] = Field(default_factory=dict)
+
+
+class InitialReceiptBatchCreate(BaseModel):
+    store_id: uuid.UUID
+    from_location_name: str = Field(default="Поставщик сырья", min_length=1)
+    batch_number: str = Field(..., min_length=1)
+    production_date: date
+    storage_responsible: str = Field(..., min_length=1)
+    notes: str | None = None
+    items: list[InitialReceiptBatchItemInput] = Field(..., min_length=1)
+
+
+class InitialReceiptBatchResult(BaseModel):
+    received_passports: list[PassportRead] = Field(default_factory=list)
+    total_items: int
+
+
+class AcceptReceiptBatchItemInput(BaseModel):
+    passport_id: uuid.UUID
+    actual_qty_at_receipt: Decimal = Field(..., gt=0)
+    state_at_receipt: str = Field(..., min_length=1)
+    custom_attributes: dict[str, Any] = Field(default_factory=dict)
+
+
+class AcceptReceiptBatchCreate(BaseModel):
+    storage_responsible: str = Field(..., min_length=1)
+    notes: str | None = None
+    items: list[AcceptReceiptBatchItemInput] = Field(..., min_length=1)
+
+
+class AcceptReceiptBatchResult(BaseModel):
+    accepted_passports: list[PassportRead] = Field(default_factory=list)
+    accepted_count: int
+
+
 class ProcessOutputItem(BaseModel):
     product_id: uuid.UUID
     qty: Decimal = Field(..., gt=0)

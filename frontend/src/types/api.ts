@@ -471,6 +471,16 @@ export interface DispatchGroupAcceptResult {
   accepted_count: number;
 }
 
+export interface InitialReceiptBatchResult {
+  received_passports: PassportRead[];
+  total_items: number;
+}
+
+export interface AcceptReceiptBatchResult {
+  accepted_passports: PassportRead[];
+  accepted_count: number;
+}
+
 export interface PassportGenealogyNode {
   id: string;
   passport_code: string;

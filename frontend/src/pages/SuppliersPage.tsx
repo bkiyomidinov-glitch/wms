@@ -415,7 +415,7 @@ export function SuppliersPage() {
         </div>
       </div>
 
-      {filteredSuppliers.length > pageSize && (
+      {filteredSuppliers.length > 0 && (
         <div className="bg-white border border-slate-200/80 rounded-xl overflow-hidden shadow-2xs">
           <PaginationControls
             currentPage={page}

@@ -11,6 +11,8 @@ from app.db.session import get_db
 from app.core.exceptions import PermissionDeniedError
 from app.models.user import User
 from app.schemas.passport import (
+    AcceptReceiptBatchCreate,
+    AcceptReceiptBatchResult,
     BoningProcessCreate,
     DispatchByProductCreate,
     DispatchByProductResult,
@@ -18,6 +20,8 @@ from app.schemas.passport import (
     DispatchGroupAcceptResult,
     DispatchGroupCreate,
     DispatchGroupResult,
+    InitialReceiptBatchCreate,
+    InitialReceiptBatchResult,
     InitialReceiptCreate,
     PassportAcceptReceiptCreate,
     PassportDispatchCreate,
@@ -41,6 +45,32 @@ async def create_initial_receipt(
 ) -> PassportRead:
     """Прямая приемка новой партии товара на доступный склад."""
     return await passport_service.create_initial_receipt(db, actor=current_user, data=payload)
+
+
+@router.post(
+    "/initial-receipt-batch",
+    response_model=InitialReceiptBatchResult,
+    status_code=status.HTTP_201_CREATED,
+)
+async def create_initial_receipt_batch(
+    payload: InitialReceiptBatchCreate,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> InitialReceiptBatchResult:
+    """Многопозиционная прямая приемка нескольких товаров от поставщика одним запросом."""
+    return await passport_service.create_initial_receipt_batch(db, actor=current_user, data=payload)
+
+
+@router.post("/accept-receipt-batch", response_model=AcceptReceiptBatchResult)
+async def accept_passport_receipt_batch_endpoint(
+    payload: AcceptReceiptBatchCreate,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> AcceptReceiptBatchResult:
+    """Многопозиционная приемка выбранных входящих партий одним запросом."""
+    return await passport_service.accept_passport_receipt_batch(
+        db, actor=current_user, data=payload
+    )
 
 
 @router.post("/dispatch-by-product", response_model=DispatchByProductResult)

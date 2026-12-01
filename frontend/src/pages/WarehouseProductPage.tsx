@@ -259,7 +259,7 @@ export function WarehouseProductPage() {
               </div>
             ))}
             </div>
-            {passports.length > passportsPageSize && (
+            {passports.length > 0 && (
               <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-2xs">
                 <PaginationControls
                   currentPage={passportsPage}
@@ -318,7 +318,7 @@ export function WarehouseProductPage() {
               </div>
             </div>
           ))}
-          {productMovements.length > historyPageSize && (
+          {productMovements.length > 0 && (
             <PaginationControls
               currentPage={historyPage}
               totalItems={productMovements.length}

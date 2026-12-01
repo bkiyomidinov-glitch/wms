@@ -411,7 +411,7 @@ export function PendingReceiptsPage() {
               )}
             </div>
           ))}
-          {orderedUnits.length > pageSize && (
+          {orderedUnits.length > 0 && (
             <div className="bg-white rounded-2xl border border-slate-200/90 shadow-2xs overflow-hidden">
               <PaginationControls
                 currentPage={page}

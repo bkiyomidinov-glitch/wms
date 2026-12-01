@@ -23,6 +23,7 @@ from app.services.production.common import (
 from app.services.production.processing_service import process_boning, process_passport
 from app.services.production.receipt_service import (
     create_initial_receipt,
+    create_initial_receipt_batch,
     generate_next_root_code,
 )
 from app.services.production.stock_query_service import (
@@ -35,6 +36,7 @@ from app.services.production.stock_query_service import (
 from app.services.production.transfer_service import (
     accept_dispatch_group,
     accept_passport_receipt,
+    accept_passport_receipt_batch,
     dispatch_by_product,
     dispatch_group,
     dispatch_passport,
@@ -62,11 +64,13 @@ __all__ = [
     "search_active_passports",
     "generate_next_root_code",
     "create_initial_receipt",
+    "create_initial_receipt_batch",
     "dispatch_passport",
     "dispatch_by_product",
     "dispatch_group",
     "list_in_transit_passports",
     "accept_passport_receipt",
+    "accept_passport_receipt_batch",
     "accept_dispatch_group",
     "process_passport",
     "process_boning",

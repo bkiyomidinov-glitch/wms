@@ -415,13 +415,16 @@ export function WarehousesOverviewPage() {
             })}
           </div>
 
-          {filteredStores.length > pageSize && (
-            <PaginationControls
-              currentPage={currentPage}
-              totalItems={filteredStores.length}
-              pageSize={pageSize}
-              onPageChange={setCurrentPage}
-            />
+          {filteredStores.length > 0 && (
+            <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-2xs">
+              <PaginationControls
+                currentPage={currentPage}
+                totalItems={filteredStores.length}
+                pageSize={pageSize}
+                onPageChange={setCurrentPage}
+                itemName="складов"
+              />
+            </div>
           )}
         </div>
       )}
