@@ -178,26 +178,32 @@ export function WarehouseDetailPage() {
 
   const handleDispatchWaybill = (group: WaybillBatchGroup) => {
     if (!summary) return;
-    navigate("/terminal/dispatch", {
-      state: {
-        preselectedPassports: group.passports,
-        initialFromStoreId: summary.store_id,
-        requireTargetSelection: true,
-        presetBatchLabel: `Накладная ${group.batchNumber}`,
-      },
-    });
+    navigate(
+      `/warehouses/${summary.store_id}/dispatch?batch=${encodeURIComponent(group.batchNumber)}`,
+      {
+        state: {
+          waybillBatchNumber: group.batchNumber,
+          waybillPassports: group.passports,
+          storeName: summary.store_name,
+          storeCode: summary.store_code,
+        },
+      }
+    );
   };
 
   const handleDispatchSingleBatch = (p: PassportRead, batchNumber: string) => {
     if (!summary) return;
-    navigate("/terminal/dispatch", {
-      state: {
-        preselectedPassports: [p],
-        initialFromStoreId: summary.store_id,
-        requireTargetSelection: true,
-        presetBatchLabel: `Партия № ${p.passport_code} (${batchNumber})`,
-      },
-    });
+    navigate(
+      `/warehouses/${summary.store_id}/dispatch?passport=${encodeURIComponent(p.passport_code)}`,
+      {
+        state: {
+          singlePassport: p,
+          waybillBatchNumber: batchNumber,
+          storeName: summary.store_name,
+          storeCode: summary.store_code,
+        },
+      }
+    );
   };
 
   if (isLoading) {

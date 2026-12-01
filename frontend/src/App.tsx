@@ -21,6 +21,7 @@ import { ProcessBatchPage } from "@/pages/ProcessBatchPage";
 import { ReceivePage } from "@/pages/ReceivePage";
 import { TerminalPage } from "@/pages/TerminalPage";
 import { WarehouseDetailPage } from "@/pages/WarehouseDetailPage";
+import { WarehouseDispatchPage } from "@/pages/WarehouseDispatchPage";
 import { WarehouseProductPage } from "@/pages/WarehouseProductPage";
 import { WarehousesOverviewPage } from "@/pages/WarehousesOverviewPage";
 
@@ -93,6 +94,7 @@ export function App() {
               <Route path="pending/accept-group/:groupId" element={<AcceptGroupPage />} />
               <Route path="warehouses" element={<WarehousesOverviewPage />} />
               <Route path="warehouses/:storeId" element={<WarehouseDetailPage />} />
+              <Route path="warehouses/:storeId/dispatch" element={<WarehouseDispatchPage />} />
               <Route path="warehouses/:storeId/products/:productId" element={<WarehouseProductPage />} />
               <Route path="passports/:code" element={<PassportDetailPage />} />
               <Route path="movements" element={<MovementsPage />} />
