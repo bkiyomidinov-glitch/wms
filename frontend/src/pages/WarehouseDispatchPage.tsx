@@ -136,6 +136,15 @@ export function WarehouseDispatchPage() {
 
   const [singleQty, setSingleQty] = useState<string>("");
   const [singleState, setSingleState] = useState<string>("Охлажденное");
+  const [waybillRows, setWaybillRows] = useState<Record<string, WaybillRowState>>({});
+
+  useEffect(() => {
+    setWaybillRows({});
+    setSingleQty("");
+    setToStoreId("");
+    setSuccessState(null);
+    setErrorMessage(null);
+  }, [isSingleMode, waybillLabel, passportParam]);
 
   useEffect(() => {
     if (!responsible && user?.full_name) {
@@ -172,16 +181,6 @@ export function WarehouseDispatchPage() {
       })
       .sort((a, b) => a.passport_code.localeCompare(b.passport_code, "ru", { numeric: true }));
   }, [isSingleMode, navState?.waybillPassports, storeSummary, waybillLabel]);
-
-  const [waybillRows, setWaybillRows] = useState<Record<string, WaybillRowState>>({});
-
-  useEffect(() => {
-    setWaybillRows({});
-    setSingleQty("");
-    setToStoreId("");
-    setSuccessState(null);
-    setErrorMessage(null);
-  }, [isSingleMode, waybillLabel, passportParam]);
 
   useEffect(() => {
     if (isSingleMode || waybillPassports.length === 0) return;
