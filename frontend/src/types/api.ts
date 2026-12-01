@@ -13,6 +13,25 @@ export interface Store {
   created_at: string;
 }
 
+export interface Supplier {
+  id: string;
+  name: string;
+  code?: string | null;
+  contact_person?: string | null;
+  phone?: string | null;
+  address?: string | null;
+  notes?: string | null;
+  is_active: boolean;
+  created_at: string;
+}
+
+export interface EmployeeOption {
+  id: string;
+  full_name: string;
+  role: UserRole;
+  shift_name?: string | null;
+}
+
 export interface ConfiguredAttribute {
   id: string;
   key: string;

@@ -53,7 +53,7 @@ export function PaginationControls({
         <strong className="text-slate-800 font-mono">{totalItems}</strong> {itemName}
       </div>
 
-      <div className="flex items-center gap-1 self-center sm:self-auto">
+      <div className="flex items-center justify-center flex-wrap gap-1 self-center sm:self-auto">
         <button
           type="button"
           onClick={() => onPageChange(currentPage - 1)}

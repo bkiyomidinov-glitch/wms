@@ -12,6 +12,7 @@ import {
   ShieldCheck,
   User,
 } from "lucide-react";
+import { ResponsibleSelect } from "@/components/common/ResponsibleSelect";
 import { apiRequest, ApiError } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { printPassportLabel, printPassportLabels } from "@/lib/printPassportLabel";
@@ -404,14 +405,12 @@ export function AcceptGroupPage() {
             <div className="space-y-1.5">
               <label className="text-xs font-bold uppercase tracking-wide text-slate-600 flex items-center gap-1.5">
                 <User className="w-3.5 h-3.5 text-slate-400" />
-                Ответственный за приемку
+                Ответственный за хранение / приемку
               </label>
-              <input
-                type="text"
-                required
+              <ResponsibleSelect
                 value={storageResponsible}
-                onChange={(e) => setStorageResponsible(e.target.value)}
-                className="w-full h-11 px-3.5 bg-white border border-slate-300 rounded-xl text-base md:text-sm text-slate-800 focus:outline-none focus:border-emerald-700"
+                onChange={setStorageResponsible}
+                focusBorderClassName="focus:border-emerald-700"
               />
             </div>
 

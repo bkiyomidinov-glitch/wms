@@ -76,6 +76,13 @@ async def list_users(db: AsyncSession) -> list[User]:
     return users
 
 
+async def list_active_employee_options(db: AsyncSession) -> list[User]:
+    result = await db.execute(
+        select(User).where(User.is_active.is_(True)).order_by(User.full_name.asc())
+    )
+    return list(result.scalars().all())
+
+
 async def create_user(
     db: AsyncSession,
     *,

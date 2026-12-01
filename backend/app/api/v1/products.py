@@ -24,7 +24,7 @@ router = APIRouter(prefix="/products", tags=["Products"])
 async def list_products(
     search: str | None = Query(default=None),
     include_inactive: bool = Query(default=False),
-    limit: int = Query(default=100, ge=1, le=500),
+    limit: int = Query(default=100, ge=1, le=5000),
     db: AsyncSession = Depends(get_db),
     _: User = Depends(get_current_user),
 ) -> list[ProductRead]:

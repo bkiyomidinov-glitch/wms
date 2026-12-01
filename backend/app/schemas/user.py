@@ -45,3 +45,12 @@ class UserRead(BaseModel):
     is_active: bool
     created_by: UUID | None
     created_at: datetime
+
+
+class EmployeeOptionRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    full_name: str
+    role: UserRole
+    shift_name: str | None = None

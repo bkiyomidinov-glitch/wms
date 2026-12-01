@@ -25,6 +25,7 @@ import {
   User,
   X,
 } from "lucide-react";
+import { ResponsibleSelect } from "@/components/common/ResponsibleSelect";
 import { apiRequest, ApiError } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { printPassportLabel, printPassportLabels } from "@/lib/printPassportLabel";
@@ -1145,12 +1146,9 @@ export function DispatchPage() {
                   <User className="w-3.5 h-3.5 text-slate-400" />
                   Ответственный (кто сдал)
                 </label>
-                <input
-                  type="text"
-                  required
+                <ResponsibleSelect
                   value={singleResponsible}
-                  onChange={(e) => setSingleResponsible(e.target.value)}
-                  className="w-full h-11 px-3.5 bg-white border border-slate-300 rounded-xl text-base md:text-sm text-slate-800 focus:outline-none focus:border-[#8B1D1D]"
+                  onChange={setSingleResponsible}
                 />
               </div>
             </div>
@@ -1402,12 +1400,9 @@ export function DispatchPage() {
               <label className="text-xs font-bold uppercase tracking-wide text-slate-600">
                 Ответственный (кто сдал)
               </label>
-              <input
-                type="text"
-                required
+              <ResponsibleSelect
                 value={prodResponsible}
-                onChange={(e) => setProdResponsible(e.target.value)}
-                className="w-full h-11 px-3.5 bg-white border border-slate-300 rounded-xl text-base md:text-sm text-slate-800 focus:outline-none focus:border-[#8B1D1D]"
+                onChange={setProdResponsible}
               />
             </div>
           </div>
@@ -1776,12 +1771,9 @@ export function DispatchPage() {
               <User className="w-3.5 h-3.5 text-slate-400" />
               Ответственный (кто сдал)
             </label>
-            <input
-              type="text"
-              required
+            <ResponsibleSelect
               value={multiResponsible}
-              onChange={(e) => setMultiResponsible(e.target.value)}
-              className="w-full h-11 px-3.5 bg-white border border-slate-300 rounded-xl text-base md:text-sm text-slate-800 focus:outline-none focus:border-[#8B1D1D]"
+              onChange={setMultiResponsible}
             />
           </div>
 

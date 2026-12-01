@@ -4,15 +4,14 @@ import { useQuery } from "@tanstack/react-query";
 import {
   ArrowRight,
   Building2,
-  Filter,
   MapPin,
   Package,
   RotateCw,
   Search,
   Warehouse,
+  X,
 } from "lucide-react";
 import { PaginationControls } from "@/components/common/PaginationControls";
-import { WarehouseFilterModal } from "@/components/warehouses/WarehouseFilterModal";
 import { apiRequest } from "@/lib/api";
 import { cn, formatQty } from "@/lib/utils";
 import type { StoreInventorySummary } from "@/types/api";
@@ -23,11 +22,10 @@ export function WarehousesOverviewPage() {
   const navigate = useNavigate();
   const [searchQuery, setSearchQuery] = useState("");
   const [sortBy, setSortBy] = useState<SortOption>("stock_desc");
-  const [filterModalOpen, setFilterModalOpen] = useState(false);
 
-  // Filters
-  const [selectedStoreIds, setSelectedStoreIds] = useState<string[]>([]);
-  const [selectedProductIds, setSelectedProductIds] = useState<string[]>([]);
+  // Unified wide inline filters (no popup filter button)
+  const [selectedStoreId, setSelectedStoreId] = useState<string>("ALL");
+  const [selectedProductId, setSelectedProductId] = useState<string>("ALL");
 
   // Pagination
   const [currentPage, setCurrentPage] = useState(1);
@@ -73,13 +71,13 @@ export function WarehousesOverviewPage() {
   const filteredStores = useMemo(() => {
     return stores
       .filter((store) => {
-        if (selectedStoreIds.length > 0 && !selectedStoreIds.includes(store.id)) {
+        if (selectedStoreId !== "ALL" && store.id !== selectedStoreId) {
           return false;
         }
 
-        if (selectedProductIds.length > 0) {
+        if (selectedProductId !== "ALL") {
           const hasSelectedProd = store.products.some(
-            (p) => selectedProductIds.includes(p.product_id) && p.current_store_stock > 0
+            (p) => p.product_id === selectedProductId && p.current_store_stock > 0
           );
           if (!hasSelectedProd) return false;
         }
@@ -119,19 +117,23 @@ export function WarehousesOverviewPage() {
             return 0;
         }
       });
-  }, [stores, selectedStoreIds, selectedProductIds, searchQuery, sortBy]);
+  }, [stores, selectedStoreId, selectedProductId, searchQuery, sortBy]);
 
   const paginatedStores = useMemo(() => {
     const start = (currentPage - 1) * pageSize;
     return filteredStores.slice(start, start + pageSize);
   }, [filteredStores, currentPage]);
 
-  const activeFiltersCount = selectedStoreIds.length + selectedProductIds.length;
+  const activeFiltersCount =
+    (selectedStoreId !== "ALL" ? 1 : 0) +
+    (selectedProductId !== "ALL" ? 1 : 0) +
+    (searchQuery.trim() ? 1 : 0);
 
   const resetFilters = () => {
-    setSelectedStoreIds([]);
-    setSelectedProductIds([]);
+    setSelectedStoreId("ALL");
+    setSelectedProductId("ALL");
     setSearchQuery("");
+    setCurrentPage(1);
   };
 
   return (
@@ -184,65 +186,120 @@ export function WarehousesOverviewPage() {
         </div>
       </div>
 
-      {/* Search & Filter Toolbar */}
-      <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5 sm:gap-3">
-        {/* Search */}
-        <div className="relative w-full sm:max-w-sm">
-          <Search className="absolute left-3 top-3 sm:top-2.5 h-4 w-4 text-slate-400" />
-          <input
-            type="text"
-            placeholder="Поиск склада, адреса или товара..."
-            value={searchQuery}
-            onChange={(e) => {
-              setSearchQuery(e.target.value);
-              setCurrentPage(1);
-            }}
-            className="w-full h-11 sm:h-9 pl-9 pr-4 text-base md:text-sm bg-white border border-slate-200 rounded-xl focus:outline-hidden focus:border-[#8B1D1D] shadow-2xs"
-          />
-        </div>
+      {/* ONE Wide Unified Filter Panel (Zero extra modal filter button) */}
+      <div className="w-full bg-white border border-slate-200/90 rounded-2xl p-3.5 sm:p-4 shadow-2xs">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-2.5 sm:gap-3 items-end">
+          <div className="lg:col-span-4 space-y-1">
+            <label className="text-[11px] font-bold uppercase tracking-wide text-slate-500">
+              Поиск
+            </label>
+            <div className="relative">
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
+              <input
+                type="text"
+                placeholder="Поиск склада, адреса, товара или штрихкода..."
+                value={searchQuery}
+                onChange={(e) => {
+                  setSearchQuery(e.target.value);
+                  setCurrentPage(1);
+                }}
+                className="w-full h-11 sm:h-10 pl-9 pr-8 text-base md:text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-hidden focus:border-[#8B1D1D]"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchQuery("");
+                    setCurrentPage(1);
+                  }}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 p-0.5 cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+          </div>
 
-        {/* Right Actions: Filter button, Sort, Refresh */}
-        <div className="flex items-center gap-2 w-full sm:w-auto flex-wrap sm:flex-nowrap">
-          <button
-            type="button"
-            onClick={() => setFilterModalOpen(true)}
-            className={cn(
-              "h-11 sm:h-9 inline-flex items-center justify-center gap-1.5 px-3.5 text-xs md:text-sm font-semibold rounded-xl border transition-colors cursor-pointer shadow-2xs shrink-0",
-              activeFiltersCount > 0
-                ? "bg-[#8B1D1D] text-white border-[#8B1D1D]"
-                : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50"
-            )}
-          >
-            <Filter className="w-4 h-4" />
-            <span>Фильтр</span>
+          <div className="lg:col-span-3 space-y-1">
+            <label className="text-[11px] font-bold uppercase tracking-wide text-slate-500">
+              Склад
+            </label>
+            <select
+              value={selectedStoreId}
+              onChange={(e) => {
+                setSelectedStoreId(e.target.value);
+                setCurrentPage(1);
+              }}
+              className="w-full h-11 sm:h-10 px-3 text-base md:text-sm bg-slate-50 border border-slate-200 rounded-xl text-slate-700 focus:bg-white focus:outline-hidden focus:border-[#8B1D1D] cursor-pointer"
+            >
+              <option value="ALL">Все склады</option>
+              {stores.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="lg:col-span-3 space-y-1">
+            <label className="text-[11px] font-bold uppercase tracking-wide text-slate-500">
+              Товар в наличии
+            </label>
+            <select
+              value={selectedProductId}
+              onChange={(e) => {
+                setSelectedProductId(e.target.value);
+                setCurrentPage(1);
+              }}
+              className="w-full h-11 sm:h-10 px-3 text-base md:text-sm bg-slate-50 border border-slate-200 rounded-xl text-slate-700 focus:bg-white focus:outline-hidden focus:border-[#8B1D1D] cursor-pointer"
+            >
+              <option value="ALL">Все товары</option>
+              {allProductsList.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name} ({p.barcode})
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="lg:col-span-2 flex items-center gap-1.5">
+            <select
+              value={sortBy}
+              onChange={(e) => {
+                setSortBy(e.target.value as SortOption);
+                setCurrentPage(1);
+              }}
+              className="flex-1 min-w-0 h-11 sm:h-10 px-2.5 text-base md:text-sm bg-slate-50 border border-slate-200 rounded-xl text-slate-700 focus:bg-white focus:outline-hidden focus:border-[#8B1D1D] cursor-pointer"
+              title="Сортировка"
+            >
+              <option value="stock_desc">Остаток ↓</option>
+              <option value="stock_asc">Остаток ↑</option>
+              <option value="name_asc">А-Я</option>
+              <option value="name_desc">Я-А</option>
+              <option value="items_desc">Позиций ↓</option>
+            </select>
+
             {activeFiltersCount > 0 && (
-              <span className="px-1.5 py-0.2 rounded-full text-[10px] bg-white text-[#8B1D1D] font-bold">
-                {activeFiltersCount}
-              </span>
+              <button
+                type="button"
+                onClick={resetFilters}
+                className="h-11 sm:h-10 px-2.5 bg-red-50 border border-red-200 rounded-xl text-[#8B1D1D] hover:bg-red-100 cursor-pointer shrink-0"
+                title="Сбросить фильтры"
+              >
+                <X className="w-4 h-4" />
+              </button>
             )}
-          </button>
 
-          <select
-            value={sortBy}
-            onChange={(e) => setSortBy(e.target.value as SortOption)}
-            className="flex-1 sm:flex-none min-w-0 h-11 sm:h-9 px-3 text-base md:text-sm bg-white border border-slate-200 rounded-xl text-slate-700 focus:outline-hidden focus:border-[#8B1D1D] shadow-2xs cursor-pointer"
-          >
-            <option value="stock_desc">По общему остатку (убывание)</option>
-            <option value="stock_asc">По общему остатку (возрастание)</option>
-            <option value="name_asc">По названию (А-Я)</option>
-            <option value="name_desc">По названию (Я-А)</option>
-            <option value="items_desc">По числу позиций</option>
-          </select>
-
-          <button
-            type="button"
-            onClick={() => refetch()}
-            disabled={storesLoading || isRefetching}
-            className="h-11 w-11 sm:h-9 sm:w-9 flex items-center justify-center bg-white border border-slate-200 rounded-xl text-slate-500 hover:text-slate-800 hover:bg-slate-50 transition-colors shadow-2xs cursor-pointer shrink-0"
-            title="Обновить данные"
-          >
-            <RotateCw className={cn("w-4 h-4", isRefetching && "animate-spin")} />
-          </button>
+            <button
+              type="button"
+              onClick={() => refetch()}
+              disabled={storesLoading || isRefetching}
+              className="h-11 w-11 sm:h-10 sm:w-10 flex items-center justify-center bg-white border border-slate-200 rounded-xl text-slate-500 hover:text-slate-800 hover:bg-slate-50 transition-colors cursor-pointer shrink-0"
+              title="Обновить данные"
+            >
+              <RotateCw className={cn("w-4 h-4", isRefetching && "animate-spin")} />
+            </button>
+          </div>
         </div>
       </div>
 
@@ -368,19 +425,6 @@ export function WarehousesOverviewPage() {
           )}
         </div>
       )}
-
-      {/* Filter Modal */}
-      <WarehouseFilterModal
-        isOpen={filterModalOpen}
-        onClose={() => setFilterModalOpen(false)}
-        stores={stores.map((s) => ({ id: s.id, name: s.name, code: s.code }))}
-        products={allProductsList}
-        selectedStoreIds={selectedStoreIds}
-        onSelectStoreIds={setSelectedStoreIds}
-        selectedProductIds={selectedProductIds}
-        onSelectProductIds={setSelectedProductIds}
-        onReset={resetFilters}
-      />
     </div>
   );
 }
