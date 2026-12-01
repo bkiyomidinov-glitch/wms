@@ -326,7 +326,7 @@ export function StoresPage() {
         </div>
       </div>
 
-      {stores.length > pageSize && (
+      {stores.length > 0 && (
         <div className="bg-white border border-slate-200/80 rounded-xl overflow-hidden shadow-2xs">
           <PaginationControls
             currentPage={page}

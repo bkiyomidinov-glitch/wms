@@ -274,13 +274,16 @@ export function WarehouseDetailPage() {
             </table>
           </div>
 
-          {filteredProducts.length > pageSize && (
-            <PaginationControls
-              currentPage={page}
-              totalItems={filteredProducts.length}
-              pageSize={pageSize}
-              onPageChange={setPage}
-            />
+          {filteredProducts.length > 0 && (
+            <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-2xs">
+              <PaginationControls
+                currentPage={page}
+                totalItems={filteredProducts.length}
+                pageSize={pageSize}
+                onPageChange={setPage}
+                itemName="позиций"
+              />
+            </div>
           )}
         </div>
       )}
