@@ -157,7 +157,7 @@ async def test_check_batch_number_exists_case_insensitive_and_store_safe(
     client: AsyncClient,
 ) -> None:
     admin_headers = await login_as(client, "admin", "Admin123!")
-    op_boning_headers = await login_as(client, "operator", "Operator123!")
+    op_boning_headers = await login_as(client, "operator_prod", "Operator123!")
 
     # 1. Non-existent batch number returns exists=False
     empty_check = await client.get(
