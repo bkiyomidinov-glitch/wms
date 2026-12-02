@@ -67,6 +67,7 @@ function isPieceBatch(p: { unit_name?: string | null }): boolean {
 }
 
 interface SelectedDirectItem {
+  rowId: string;
   product: Product;
   qty: string;
   state: string;
@@ -95,11 +96,11 @@ export function ReceivePage() {
   );
   const [storeId, setStoreId] = useState<string>(initialStoreId);
 
-  // Direct receipt mode states (multi-select)
+  // Direct receipt mode states (multi-line: same product can be added multiple times, e.g. Frozen + Chilled)
   const [productSearch, setProductSearch] = useState<string>("");
-  const [selectedProductsMap, setSelectedProductsMap] = useState<
-    Record<string, SelectedDirectItem>
-  >({});
+  const directRowCounterRef = useRef(1);
+  const createDirectRowId = () => `direct-row-${directRowCounterRef.current++}`;
+  const [selectedDirectItems, setSelectedDirectItems] = useState<SelectedDirectItem[]>([]);
   const batchInputRef = useRef<HTMLInputElement>(null);
   const [batchNumber, setBatchNumber] = useState<string>("");
   const [productionDate, setProductionDate] = useState<string>(
@@ -195,18 +196,19 @@ export function ReceivePage() {
       initialProductId &&
       products.length > 0 &&
       !initialPassportId &&
-      Object.keys(selectedProductsMap).length === 0
+      selectedDirectItems.length === 0
     ) {
       const targetProd = products.find((p) => p.id === initialProductId && p.is_active);
       if (targetProd) {
-        setSelectedProductsMap({
-          [targetProd.id]: {
+        setSelectedDirectItems([
+          {
+            rowId: createDirectRowId(),
             product: targetProd,
             qty: "",
             state: "Охлажденное",
             customAttrs: {},
           },
-        });
+        ]);
       }
     }
   }, [
@@ -220,7 +222,7 @@ export function ReceivePage() {
     storeId,
     fromLocation,
     storageResponsible,
-    selectedProductsMap,
+    selectedDirectItems.length,
   ]);
 
   const effectiveInTransit = useMemo(() => {
@@ -292,10 +294,14 @@ export function ReceivePage() {
     );
   }, [activeProducts, productSearch]);
 
-  const selectedDirectItems = useMemo(
-    () => Object.values(selectedProductsMap),
-    [selectedProductsMap]
-  );
+  const addedCountByProductId = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const item of selectedDirectItems) {
+      counts[item.product.id] = (counts[item.product.id] || 0) + 1;
+    }
+    return counts;
+  }, [selectedDirectItems]);
+
   const selectedPendingItems = useMemo(
     () => Object.values(selectedPendingMap),
     [selectedPendingMap]
@@ -303,86 +309,41 @@ export function ReceivePage() {
 
   const selectedStore = stores.find((s) => s.id === storeId) || null;
 
-  // Toggle helpers for Direct Receipt
-  const toggleProduct = (p: Product) => {
-    setSelectedProductsMap((prev) => {
-      const next = { ...prev };
-      if (next[p.id]) {
-        delete next[p.id];
-      } else {
-        next[p.id] = {
-          product: p,
-          qty: "",
-          state: "Охлажденное",
-          customAttrs: {},
-        };
-      }
-      return next;
-    });
-  };
-
-  const allVisibleProductsSelected =
-    filteredProducts.length > 0 &&
-    filteredProducts.every((p) => Boolean(selectedProductsMap[p.id]));
-
-  const toggleAllVisibleProducts = () => {
-    if (filteredProducts.length === 0) return;
-    setSelectedProductsMap((prev) => {
-      const next = { ...prev };
-      if (allVisibleProductsSelected) {
-        for (const p of filteredProducts) {
-          delete next[p.id];
-        }
-      } else {
-        for (const p of filteredProducts) {
-          if (!next[p.id]) {
-            next[p.id] = {
-              product: p,
-              qty: "",
-              state: "Охлажденное",
-              customAttrs: {},
-            };
-          }
-        }
-      }
-      return next;
-    });
+  // Add helper for Direct Receipt (appends a new independent row so same product can have e.g. Frozen + Chilled)
+  const addDirectProductRow = (p: Product) => {
+    setSelectedDirectItems((prev) => [
+      ...prev,
+      {
+        rowId: createDirectRowId(),
+        product: p,
+        qty: "",
+        state: "Охлажденное",
+        customAttrs: {},
+      },
+    ]);
   };
 
   const updateDirectItem = (
-    prodId: string,
+    rowId: string,
     patch: Partial<Pick<SelectedDirectItem, "qty" | "state">>
   ) => {
-    setSelectedProductsMap((prev) => {
-      const curr = prev[prodId];
-      if (!curr) return prev;
-      return {
-        ...prev,
-        [prodId]: { ...curr, ...patch },
-      };
-    });
+    setSelectedDirectItems((prev) =>
+      prev.map((item) => (item.rowId === rowId ? { ...item, ...patch } : item))
+    );
   };
 
-  const updateDirectAttr = (prodId: string, key: string, val: unknown) => {
-    setSelectedProductsMap((prev) => {
-      const curr = prev[prodId];
-      if (!curr) return prev;
-      return {
-        ...prev,
-        [prodId]: {
-          ...curr,
-          customAttrs: { ...curr.customAttrs, [key]: val },
-        },
-      };
-    });
+  const updateDirectAttr = (rowId: string, key: string, val: unknown) => {
+    setSelectedDirectItems((prev) =>
+      prev.map((item) =>
+        item.rowId === rowId
+          ? { ...item, customAttrs: { ...item.customAttrs, [key]: val } }
+          : item
+      )
+    );
   };
 
-  const removeDirectItem = (prodId: string) => {
-    setSelectedProductsMap((prev) => {
-      const next = { ...prev };
-      delete next[prodId];
-      return next;
-    });
+  const removeDirectItem = (rowId: string) => {
+    setSelectedDirectItems((prev) => prev.filter((item) => item.rowId !== rowId));
   };
 
   // Toggle helpers for Accept Incoming
@@ -733,7 +694,7 @@ export function ReceivePage() {
 
   const handleReceiveMore = () => {
     setSuccessResult(null);
-    setSelectedProductsMap({});
+    setSelectedDirectItems([]);
     setSelectedPendingMap({});
     setBatchNumber("");
     setDuplicateWarning(null);
@@ -1204,20 +1165,8 @@ export function ReceivePage() {
               <div className="flex items-center gap-2">
                 {selectedDirectItems.length > 0 && (
                   <span className="text-xs font-bold text-[#8B1D1D] bg-red-50 px-2.5 py-0.5 rounded-lg border border-red-100">
-                    Выбрано: {selectedDirectItems.length}
+                    Добавлено: {selectedDirectItems.length}
                   </span>
-                )}
-                {filteredProducts.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={toggleAllVisibleProducts}
-                    className="h-8 px-3 rounded-lg bg-[#8B1D1D]/10 hover:bg-[#8B1D1D]/15 text-[#8B1D1D] text-xs font-bold flex items-center gap-1.5 cursor-pointer"
-                  >
-                    <CheckSquare className="w-3.5 h-3.5" />
-                    {allVisibleProductsSelected
-                      ? "Снять все"
-                      : `Выбрать все (${filteredProducts.length})`}
-                  </button>
                 )}
               </div>
             </div>
@@ -1253,31 +1202,31 @@ export function ReceivePage() {
                 </div>
               ) : (
                 filteredProducts.map((p) => {
-                  const isSel = Boolean(selectedProductsMap[p.id]);
+                  const addedCount = addedCountByProductId[p.id] || 0;
                   const unit = p.base_unit?.name || "кг";
                   return (
                     <button
                       key={p.id}
                       type="button"
-                      onClick={() => toggleProduct(p)}
+                      onClick={() => addDirectProductRow(p)}
                       className={cn(
-                        "w-full p-3 text-left flex items-center gap-3 transition-colors cursor-pointer",
-                        isSel ? "bg-[#8B1D1D]/5" : "hover:bg-slate-50"
+                        "w-full p-3 text-left flex items-center gap-3 transition-colors cursor-pointer group",
+                        addedCount > 0 ? "bg-[#8B1D1D]/5 hover:bg-[#8B1D1D]/10" : "hover:bg-slate-50"
                       )}
                     >
-                      <div
-                        className={cn(
-                          "w-6 h-6 rounded-md border flex items-center justify-center shrink-0 transition-colors",
-                          isSel
-                            ? "bg-[#8B1D1D] border-[#8B1D1D] text-white"
-                            : "bg-white border-slate-300"
-                        )}
-                      >
-                        {isSel && <Check className="w-4 h-4 stroke-[2.5]" />}
+                      <div className="w-7 h-7 rounded-lg bg-[#8B1D1D]/10 group-hover:bg-[#8B1D1D] text-[#8B1D1D] group-hover:text-white flex items-center justify-center shrink-0 transition-colors">
+                        <Plus className="w-4 h-4 stroke-[2.5]" />
                       </div>
 
                       <div className="min-w-0 flex-1">
-                        <div className="text-sm font-bold text-slate-900 truncate">{p.name}</div>
+                        <div className="text-sm font-bold text-slate-900 truncate flex items-center gap-2">
+                          <span>{p.name}</span>
+                          {addedCount > 0 && (
+                            <span className="text-[11px] font-extrabold text-[#8B1D1D] bg-red-100/80 px-1.5 py-0.5 rounded-md">
+                              ×{addedCount}
+                            </span>
+                          )}
+                        </div>
                         <div className="text-xs font-mono text-slate-500">
                           ШК: {p.barcode}
                           {p.category?.name ? ` • ${p.category.name}` : ""}
@@ -1468,7 +1417,7 @@ export function ReceivePage() {
             </div>
           ) : (
             <div className="space-y-3">
-              {selectedDirectItems.map(({ product, qty, state, customAttrs }) => {
+              {selectedDirectItems.map(({ rowId, product, qty, state, customAttrs }) => {
                 const prodFull = productsById[product.id] || product;
                 const isPiece = isPieceProduct(prodFull);
                 const unitName = prodFull.base_unit?.name || "кг";
@@ -1482,7 +1431,7 @@ export function ReceivePage() {
 
                 return (
                   <div
-                    key={prodFull.id}
+                    key={rowId}
                     className={cn(
                       "rounded-xl border p-3.5 space-y-3",
                       rowErr
@@ -1505,7 +1454,7 @@ export function ReceivePage() {
 
                       <button
                         type="button"
-                        onClick={() => removeDirectItem(prodFull.id)}
+                        onClick={() => removeDirectItem(rowId)}
                         className="w-9 h-9 rounded-lg flex items-center justify-center text-slate-400 hover:text-red-600 hover:bg-red-50 cursor-pointer shrink-0"
                         title="Убрать из прихода"
                       >
@@ -1528,7 +1477,7 @@ export function ReceivePage() {
                             value={qty}
                             onKeyDown={isPiece ? blockNonIntegerKeys : undefined}
                             onChange={(e) =>
-                              updateDirectItem(prodFull.id, { qty: e.target.value })
+                              updateDirectItem(rowId, { qty: e.target.value })
                             }
                             placeholder={isPiece ? "Целое число" : "Например: 700"}
                             className="w-full h-11 px-3.5 pr-12 bg-white border border-slate-300 rounded-xl font-bold text-base md:text-sm text-slate-900 focus:outline-none focus:border-[#8B1D1D]"
@@ -1546,7 +1495,7 @@ export function ReceivePage() {
                         <select
                           value={state}
                           onChange={(e) =>
-                            updateDirectItem(prodFull.id, { state: e.target.value })
+                            updateDirectItem(rowId, { state: e.target.value })
                           }
                           className="w-full h-11 px-3 bg-white border border-slate-300 rounded-xl text-base md:text-sm text-slate-800 focus:outline-none focus:border-[#8B1D1D]"
                         >
@@ -1565,7 +1514,7 @@ export function ReceivePage() {
                           attributes={prodFull.configured_attributes}
                           mode="INBOUND"
                           values={customAttrs}
-                          onChange={(k, v) => updateDirectAttr(prodFull.id, k, v)}
+                          onChange={(k, v) => updateDirectAttr(rowId, k, v)}
                         />
                       )}
 
