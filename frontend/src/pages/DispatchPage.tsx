@@ -190,11 +190,6 @@ export function DispatchPage() {
     }
   }, [activeMode, accessibleStores, user?.store_id, user?.full_name]);
 
-  const fromStore = useMemo(
-    () => accessibleStores.find((s) => s.id === fromStoreId) || null,
-    [accessibleStores, fromStoreId]
-  );
-
   const multiTargetStores = useMemo(
     () => allDestinationStores.filter((s) => s.is_active && s.id !== fromStoreId),
     [allDestinationStores, fromStoreId]
@@ -223,6 +218,85 @@ export function DispatchPage() {
   });
 
   const selectedItems = useMemo(() => Object.values(selectedMap), [selectedMap]);
+
+  const groupedProductBatches = useMemo(() => {
+    const byProd = new Map<
+      string,
+      {
+        productId: string;
+        productName: string;
+        unitName: string;
+        batches: PassportRead[];
+        totalQty: number;
+      }
+    >();
+
+    for (const p of activeBatches) {
+      const pid = p.product_id || p.product_name;
+      const existing = byProd.get(pid);
+      const qtyVal = Number(p.current_qty || 0);
+      if (existing) {
+        existing.batches.push(p);
+        existing.totalQty = Math.round((existing.totalQty + qtyVal) * 1000) / 1000;
+      } else {
+        byProd.set(pid, {
+          productId: pid,
+          productName: p.product_name,
+          unitName: p.unit_name || "кг",
+          batches: [p],
+          totalQty: Math.round(qtyVal * 1000) / 1000,
+        });
+      }
+    }
+
+    const groups = Array.from(byProd.values()).map((g) => {
+      const sorted = [...g.batches].sort((a, b) => {
+        if (a.production_date !== b.production_date) {
+          return a.production_date.localeCompare(b.production_date);
+        }
+        const tA = a.arrived_at_store_at || a.created_at || "";
+        const tB = b.arrived_at_store_at || b.created_at || "";
+        if (tA !== tB) return tA.localeCompare(tB);
+        return a.passport_code.localeCompare(b.passport_code, "ru", { numeric: true });
+      });
+      const selectedCount = sorted.filter((b) => Boolean(selectedMap[b.id])).length;
+      return {
+        ...g,
+        batches: sorted,
+        selectedCount,
+      };
+    });
+
+    return groups.sort((a, b) => a.productName.localeCompare(b.productName, "ru"));
+  }, [activeBatches, selectedMap]);
+
+  const toggleProductExpand = (productId: string) => {
+    setExpandedProducts((prev) => ({
+      ...prev,
+      [productId]: !prev[productId],
+    }));
+  };
+
+  const selectAllForProduct = (batches: PassportRead[]) => {
+    setSelectedMap((prev) => {
+      const next = { ...prev };
+      const allSelected = batches.every((b) => Boolean(next[b.id]));
+      if (allSelected) {
+        for (const b of batches) delete next[b.id];
+      } else {
+        for (const b of batches) {
+          if (!next[b.id]) {
+            next[b.id] = {
+              passport: b,
+              qty: formatDecimalInput(b.current_qty),
+              state: b.current_state || "Охлажденное",
+            };
+          }
+        }
+      }
+      return next;
+    });
+  };
 
   const toggleSelectBatch = (p: PassportRead) => {
     setSelectedMap((prev) => {
@@ -361,19 +435,7 @@ export function DispatchPage() {
     if (!singleQty) setSingleQty(formatDecimalInput(singlePassport.current_qty));
     setSingleState(singlePassport.current_state || "Охлажденное");
     if (!singleResponsible && user?.full_name) setSingleResponsible(user.full_name);
-
-    if (!singleTargetStoreId && singleDestinations.length > 0) {
-      let preferred: Store | undefined;
-      if (singlePassport.current_store_type === "SSP_RAW") {
-        preferred = singleDestinations.find((s) => s.store_type === "INTERMEDIATE_WAREHOUSE");
-      } else if (singlePassport.current_store_type === "INTERMEDIATE_WAREHOUSE") {
-        preferred = singleDestinations.find((s) => s.store_type === "PRODUCTION");
-      } else if (singlePassport.current_store_type === "PRODUCTION") {
-        preferred = singleDestinations.find((s) => s.store_type === "FGS_WAREHOUSE");
-      }
-      setSingleTargetStoreId((preferred || singleDestinations[0]).id);
-    }
-  }, [activeMode, singlePassport, singleDestinations, user?.full_name]);
+  }, [activeMode, singlePassport, user?.full_name]);
 
   const singleMaxQty = Number(singlePassport?.current_qty || 0);
   const singleNumQty = Number(singleQty.replace(",", ".") || 0);
@@ -477,18 +539,8 @@ export function DispatchPage() {
     }
     if (sourceStoreObj?.store_type === "FGS_WAREHOUSE") {
       setProdIsExternal(true);
-    } else if (!prodTargetStoreId && prodDestinations.length > 0) {
-      let preferred: Store | undefined;
-      if (sourceStoreObj?.store_type === "SSP_RAW") {
-        preferred = prodDestinations.find((s) => s.store_type === "INTERMEDIATE_WAREHOUSE");
-      } else if (sourceStoreObj?.store_type === "INTERMEDIATE_WAREHOUSE") {
-        preferred = prodDestinations.find((s) => s.store_type === "PRODUCTION");
-      } else if (sourceStoreObj?.store_type === "PRODUCTION") {
-        preferred = prodDestinations.find((s) => s.store_type === "FGS_WAREHOUSE");
-      }
-      setProdTargetStoreId((preferred || prodDestinations[0]).id);
     }
-  }, [activeMode, availableSourceStates, prodSourceState, prodDestinations, sourceStoreObj, user?.full_name]);
+  }, [activeMode, availableSourceStates, prodSourceState, sourceStoreObj, user?.full_name]);
 
   const prodUnitName = productObj?.base_unit?.name || activeProductBatches[0]?.unit_name || "кг";
   const prodIsPiece =
@@ -1164,6 +1216,13 @@ export function DispatchPage() {
               />
             </div>
 
+            <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs sm:text-sm">
+              <span className="text-slate-600 font-medium">Общий объём отправки:</span>
+              <span className="font-mono font-extrabold text-[#8B1D1D]">
+                {singleNumQty > 0 ? formatQty(singleNumQty, singlePassport.unit_name) : "0"}
+              </span>
+            </div>
+
             <div className="pt-2 flex flex-col-reverse sm:flex-row justify-end gap-2.5 border-t border-slate-100">
               <button
                 type="button"
@@ -1185,7 +1244,7 @@ export function DispatchPage() {
                 ) : (
                   <>
                     <Send className="w-5 h-5" />
-                    Оформить отправку
+                    Отправить
                   </>
                 )}
               </button>
@@ -1418,6 +1477,13 @@ export function DispatchPage() {
             />
           </div>
 
+          <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs sm:text-sm">
+            <span className="text-slate-600 font-medium">Общий объём отправки:</span>
+            <span className="font-mono font-extrabold text-[#8B1D1D]">
+              {prodNumQty > 0 ? formatQty(prodNumQty, prodUnitName) : "0"}
+            </span>
+          </div>
+
           <div className="pt-2 flex flex-col-reverse sm:flex-row justify-end gap-2.5 border-t border-slate-100">
             <button
               type="button"
@@ -1439,7 +1505,7 @@ export function DispatchPage() {
               ) : (
                 <>
                   <Send className="w-5 h-5" />
-                  Отправить ({prodNumQty > 0 ? formatQty(prodNumQty, prodUnitName) : "0"})
+                  Отправить
                 </>
               )}
             </button>
@@ -1496,6 +1562,8 @@ export function DispatchPage() {
               onChange={(e) => {
                 setFromStoreId(e.target.value);
                 setSelectedMap({});
+                setExpandedProducts({});
+                if (toStoreId === e.target.value) setToStoreId("");
               }}
               className="w-full h-11 px-3 bg-white border border-slate-300 rounded-xl text-base md:text-sm text-slate-800 focus:outline-none focus:border-[#8B1D1D]"
             >
@@ -1569,71 +1637,142 @@ export function DispatchPage() {
           )}
         </div>
 
-        <div className="border border-slate-200 rounded-xl divide-y divide-slate-100 max-h-72 overflow-y-auto bg-white">
+        <div className="border border-slate-200 rounded-xl divide-y divide-slate-200 max-h-96 overflow-y-auto bg-white">
           {searching ? (
             <div className="p-6 text-center text-xs text-slate-500">
               <RotateCw className="w-4 h-4 animate-spin inline-block mr-1.5 text-[#8B1D1D]" />
               Поиск доступных партий...
             </div>
-          ) : activeBatches.length === 0 ? (
+          ) : groupedProductBatches.length === 0 ? (
             <div className="p-6 text-center text-xs text-slate-500">
               {debouncedQuery
                 ? `По запросу «${debouncedQuery}» на выбранном складе нет доступных партий`
                 : "На выбранном складе пока нет доступных партий для отправки"}
             </div>
           ) : (
-            activeBatches.map((p) => {
-              const isSelected = Boolean(selectedMap[p.id]);
+            groupedProductBatches.map((group) => {
+              const isExpanded =
+                Boolean(debouncedQuery) || Boolean(expandedProducts[group.productId]);
+              const allGroupSelected = group.batches.every((b) => Boolean(selectedMap[b.id]));
+
               return (
-                <button
-                  key={p.id}
-                  type="button"
-                  onClick={() => toggleSelectBatch(p)}
-                  className={cn(
-                    "w-full p-3 text-left flex items-center gap-3 transition-colors cursor-pointer",
-                    isSelected ? "bg-[#8B1D1D]/5" : "hover:bg-slate-50"
-                  )}
-                >
+                <div key={group.productId} className="bg-white">
+                  {/* Product Group Header */}
                   <div
-                    className={cn(
-                      "w-6 h-6 rounded-md border flex items-center justify-center shrink-0 transition-colors",
-                      isSelected
-                        ? "bg-[#8B1D1D] border-[#8B1D1D] text-white"
-                        : "bg-white border-slate-300"
-                    )}
+                    onClick={() => toggleProductExpand(group.productId)}
+                    className="p-3 sm:px-3.5 flex items-center justify-between gap-2.5 hover:bg-slate-50/90 transition-colors cursor-pointer select-none"
                   >
-                    {isSelected && <Check className="w-4 h-4 stroke-[2.5]" />}
-                  </div>
+                    <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                      <div className="w-7 h-7 rounded-lg bg-slate-100 text-slate-600 flex items-center justify-center shrink-0">
+                        {isExpanded ? (
+                          <ChevronDown className="w-4 h-4" />
+                        ) : (
+                          <ChevronRight className="w-4 h-4" />
+                        )}
+                      </div>
 
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="font-mono font-bold text-sm text-slate-900">
-                        № {p.passport_code}
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="text-sm font-bold text-slate-900 truncate">
+                            {group.productName}
+                          </span>
+                          <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-600">
+                            {group.batches.length} парт.
+                          </span>
+                          {group.selectedCount > 0 && (
+                            <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-[#8B1D1D] text-white">
+                              Выбрано: {group.selectedCount}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2.5 shrink-0">
+                      <span className="text-xs sm:text-sm font-mono font-extrabold text-[#8B1D1D]">
+                        {formatQty(group.totalQty, group.unitName)}
                       </span>
-                      {p.is_recommended_first && (
-                        <span className="inline-flex items-center gap-0.5 text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">
-                          <Sparkles className="w-2.5 h-2.5" />
-                          Отправить первым
-                        </span>
-                      )}
-                      {p.parent_passport_code && (
-                        <span className="text-[11px] text-slate-500">
-                          из № {p.parent_passport_code}
-                        </span>
-                      )}
-                    </div>
-                    <div className="text-xs font-medium text-slate-700 truncate mt-0.5">
-                      {p.product_name}
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          selectAllForProduct(group.batches);
+                        }}
+                        className="h-7 px-2.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-bold cursor-pointer"
+                      >
+                        {allGroupSelected ? "Снять" : "Все"}
+                      </button>
                     </div>
                   </div>
 
-                  <div className="text-right shrink-0">
-                    <div className="text-sm font-extrabold text-[#8B1D1D] tabular-nums">
-                      {formatQty(p.current_qty, p.unit_name)}
+                  {/* Expanded Batches List (sorted earliest-first with date & time) */}
+                  {isExpanded && (
+                    <div className="border-t border-slate-100 divide-y divide-slate-100 bg-slate-50/40">
+                      {group.batches.map((p, idx) => {
+                        const isSelected = Boolean(selectedMap[p.id]);
+                        const showEarliest =
+                          p.is_recommended_first || (group.batches.length > 1 && idx === 0);
+                        const batchTimestamp = p.arrived_at_store_at || p.created_at;
+
+                        return (
+                          <button
+                            key={p.id}
+                            type="button"
+                            onClick={() => toggleSelectBatch(p)}
+                            className={cn(
+                              "w-full py-2.5 px-3 sm:pl-12 sm:pr-4 text-left flex items-center gap-3 transition-colors cursor-pointer",
+                              isSelected ? "bg-[#8B1D1D]/5" : "hover:bg-slate-100/70"
+                            )}
+                          >
+                            <div
+                              className={cn(
+                                "w-6 h-6 rounded-md border flex items-center justify-center shrink-0 transition-colors",
+                                isSelected
+                                  ? "bg-[#8B1D1D] border-[#8B1D1D] text-white"
+                                  : "bg-white border-slate-300"
+                              )}
+                            >
+                              {isSelected && <Check className="w-4 h-4 stroke-[2.5]" />}
+                            </div>
+
+                            <div className="min-w-0 flex-1">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="font-mono font-bold text-sm text-slate-900">
+                                  № {p.passport_code}
+                                </span>
+                                {showEarliest && (
+                                  <span className="inline-flex items-center gap-0.5 text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">
+                                    <Sparkles className="w-2.5 h-2.5" />
+                                    Отправить первым
+                                  </span>
+                                )}
+                                {p.parent_passport_code && (
+                                  <span className="text-[11px] text-slate-500">
+                                    из № {p.parent_passport_code}
+                                  </span>
+                                )}
+                              </div>
+                              <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-slate-500 mt-0.5">
+                                <span className="inline-flex items-center gap-1 font-mono text-slate-700">
+                                  <Clock className="w-3 h-3 text-slate-400 shrink-0" />
+                                  {formatDushanbeDateTime(batchTimestamp)}
+                                </span>
+                                <span>Выработка: {formatProductionDate(p.production_date)}</span>
+                              </div>
+                            </div>
+
+                            <div className="text-right shrink-0">
+                              <div className="text-sm font-extrabold text-[#8B1D1D] tabular-nums">
+                                {formatQty(p.current_qty, p.unit_name)}
+                              </div>
+                              <div className="text-[11px] text-slate-500">{p.current_state}</div>
+                            </div>
+                          </button>
+                        );
+                      })}
                     </div>
-                    <div className="text-[11px] text-slate-500">{p.current_state}</div>
-                  </div>
-                </button>
+                  )}
+                </div>
               );
             })
           )}
@@ -1789,6 +1928,15 @@ export function DispatchPage() {
           </div>
         </div>
 
+        <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs sm:text-sm">
+          <span className="text-slate-600 font-medium">
+            Общий объём отправки ({selectedItems.length} поз.):
+          </span>
+          <span className="font-mono font-extrabold text-[#8B1D1D]">
+            {totalByUnit.length > 0 ? totalByUnit.join(" + ") : "0"}
+          </span>
+        </div>
+
         <button
           type="button"
           disabled={
@@ -1811,8 +1959,7 @@ export function DispatchPage() {
           ) : (
             <>
               <Send className="w-5 h-5" />
-              Отправить ({selectedItems.length})
-              {totalByUnit.length > 0 ? ` • ${totalByUnit.join(" + ")}` : ""}
+              Отправить
             </>
           )}
         </button>

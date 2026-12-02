@@ -800,6 +800,13 @@ export function WarehouseDispatchPage() {
                 </div>
               </div>
 
+              <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs sm:text-sm">
+                <span className="text-slate-600 font-medium">Общий объём отправки:</span>
+                <span className="font-mono font-extrabold text-[#8B1D1D]">
+                  {singleValid ? formatQty(singleNumQty, activeSinglePassport.unit_name) : "0"}
+                </span>
+              </div>
+
               <button
                 type="submit"
                 disabled={
@@ -818,7 +825,7 @@ export function WarehouseDispatchPage() {
                 ) : (
                   <>
                     <Send className="w-5 h-5" />
-                    Отправить ({singleValid ? formatQty(singleNumQty, activeSinglePassport.unit_name) : "0"})
+                    Отправить
                   </>
                 )}
               </button>
@@ -1042,6 +1049,15 @@ export function WarehouseDispatchPage() {
               </div>
             </div>
 
+            <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs sm:text-sm">
+              <span className="text-slate-600 font-medium">
+                Общий объём отправки ({includedRows.length} поз.):
+              </span>
+              <span className="font-mono font-extrabold text-[#8B1D1D]">
+                {waybillTotalByUnit.length > 0 ? waybillTotalByUnit.join(" + ") : "0"}
+              </span>
+            </div>
+
             <button
               type="submit"
               disabled={
@@ -1060,8 +1076,7 @@ export function WarehouseDispatchPage() {
               ) : (
                 <>
                   <Send className="w-5 h-5" />
-                  Отправить ({includedRows.length})
-                  {waybillTotalByUnit.length > 0 ? ` • ${waybillTotalByUnit.join(" + ")}` : ""}
+                  Отправить
                 </>
               )}
             </button>
