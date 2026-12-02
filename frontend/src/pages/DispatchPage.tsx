@@ -1837,6 +1837,13 @@ export function DispatchPage() {
                       <div className="text-xs font-medium text-slate-700 truncate mt-0.5">
                         {passport.product_name}
                       </div>
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-slate-500 mt-1">
+                        <span className="inline-flex items-center gap-1 font-mono text-slate-700">
+                          <Clock className="w-3 h-3 text-slate-400 shrink-0" />
+                          {formatDushanbeDateTime(passport.arrived_at_store_at || passport.created_at)}
+                        </span>
+                        <span>Выработка: {formatProductionDate(passport.production_date)}</span>
+                      </div>
                     </div>
 
                     <button
