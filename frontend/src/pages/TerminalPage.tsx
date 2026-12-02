@@ -27,6 +27,7 @@ import type {
   Product,
   Store,
   StoreInventorySummary,
+  WaybillPassportRead,
 } from "@/types/api";
 
 const BATCH_STATUS_BADGES: Record<
@@ -91,6 +92,7 @@ export function TerminalPage({ onNavigate }: { onNavigate?: (route: any) => void
   const [searchQuery, setSearchQuery] = useState("");
   const [activeProduct, setActiveProduct] = useState<Product | null>(null);
   const [activePassport, setActivePassport] = useState<PassportRead | null>(null);
+  const [activeWaybill, setActiveWaybill] = useState<WaybillPassportRead | null>(null);
   const [matchedProducts, setMatchedProducts] = useState<Product[]>([]);
   const [selectedStoreId, setSelectedStoreId] = useState<string>("");
   const [searchLoading, setSearchLoading] = useState(false);
@@ -180,6 +182,7 @@ export function TerminalPage({ onNavigate }: { onNavigate?: (route: any) => void
 
   const selectProduct = (prod: Product) => {
     setActivePassport(null);
+    setActiveWaybill(null);
     setActiveProduct(prod);
     const chosenStore = pickBestStoreForProduct(prod, selectedStoreId);
     setSelectedStoreId(chosenStore);
@@ -193,21 +196,39 @@ export function TerminalPage({ onNavigate }: { onNavigate?: (route: any) => void
     setSearchLoading(true);
 
     try {
+      const upperQ = q.toUpperCase();
+      const isExplicitWaybill = upperQ.startsWith("DOC:") || upperQ.startsWith("WB:");
+
+      // 0. Если отсканирован QR накладной (DOC:... / WB:...)
+      if (isExplicitWaybill) {
+        try {
+          const foundWb = await apiRequest<WaybillPassportRead>(
+            `/api/v1/passports/waybill-passport?batch_number=${encodeURIComponent(q)}`
+          );
+          setActiveWaybill(foundWb);
+          setActivePassport(null);
+          setActiveProduct(null);
+          setMatchedProducts([]);
+          return;
+        } catch {
+          // fallback below
+        }
+      }
+
       // 1. Точный поиск по номеру партии / QR-коду (с отсечением PKZ:)
-      const passportLookup = q.toUpperCase().startsWith("PKZ:")
-        ? q.slice(4).trim()
-        : q;
+      const passportLookup = upperQ.startsWith("PKZ:") ? q.slice(4).trim() : q;
       if (passportLookup) {
         try {
           const foundPassport = await apiRequest<PassportRead>(
             `/api/v1/passports/${encodeURIComponent(passportLookup)}`
           );
           setActivePassport(foundPassport);
+          setActiveWaybill(null);
           setActiveProduct(null);
           setMatchedProducts([]);
           return;
         } catch {
-          // Не номер партии — ищем товар
+          // Не номер партии — ищем товар или накладную
         }
       }
 
@@ -220,10 +241,24 @@ export function TerminalPage({ onNavigate }: { onNavigate?: (route: any) => void
         selectProduct(prod);
         return;
       } catch {
-        // Не точный штрихкод — ищем по названию
+        // Не точный штрихкод — ищем накладную или товар по названию
       }
 
-      // 3. Поиск товара по названию / коду
+      // 3. Поиск по номеру накладной (batch_number)
+      try {
+        const foundWb = await apiRequest<WaybillPassportRead>(
+          `/api/v1/passports/waybill-passport?batch_number=${encodeURIComponent(q)}`
+        );
+        setActiveWaybill(foundWb);
+        setActivePassport(null);
+        setActiveProduct(null);
+        setMatchedProducts([]);
+        return;
+      } catch {
+        // Не номер накладной — ищем товар по названию / SKU
+      }
+
+      // 4. Поиск товара по названию / коду
       const prodMatches = await apiRequest<Product[]>(
         `/api/v1/products?search=${encodeURIComponent(q)}&limit=20`
       );
@@ -240,9 +275,10 @@ export function TerminalPage({ onNavigate }: { onNavigate?: (route: any) => void
       }
 
       setActivePassport(null);
+      setActiveWaybill(null);
       setActiveProduct(null);
       setMatchedProducts([]);
-      setSearchError(`Товар или партия по запросу «${q}» не найдены`);
+      setSearchError(`Товар, партия или накладная по запросу «${q}» не найдены`);
     } catch {
       setSearchError("Ошибка при выполнении поиска");
     } finally {
@@ -327,7 +363,7 @@ export function TerminalPage({ onNavigate }: { onNavigate?: (route: any) => void
             Терминал операций
           </h1>
           <p className="text-xs sm:text-sm text-slate-500">
-            Сканируйте штрихкод товара или номер партии / QR-код
+            Сканируйте штрихкод товара, номер партии / накладной или QR-код
           </p>
         </div>
 
@@ -393,7 +429,7 @@ export function TerminalPage({ onNavigate }: { onNavigate?: (route: any) => void
                   handleSearch();
                 }
               }}
-              placeholder="Штрихкод товара или № партии"
+              placeholder="Штрихкод товара, № партии или накладной"
               className="w-full h-12 pl-10 pr-10 text-base md:text-sm font-mono font-medium bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:border-[#8B1D1D] transition-all placeholder:font-sans"
             />
             {searchQuery && (
@@ -403,6 +439,7 @@ export function TerminalPage({ onNavigate }: { onNavigate?: (route: any) => void
                   setSearchQuery("");
                   setActiveProduct(null);
                   setActivePassport(null);
+                  setActiveWaybill(null);
                   setMatchedProducts([]);
                   setSearchError(null);
                 }}
@@ -426,7 +463,7 @@ export function TerminalPage({ onNavigate }: { onNavigate?: (route: any) => void
         </div>
 
         {/* Multiple different product search hits switcher */}
-        {matchedProducts.length > 1 && !activePassport && (
+        {matchedProducts.length > 1 && !activePassport && !activeWaybill && (
           <div className="flex items-center gap-1.5 flex-wrap pt-1">
             <span className="text-[11px] text-slate-500">Найдено товаров:</span>
             {matchedProducts.map((mp) => (
@@ -454,6 +491,188 @@ export function TerminalPage({ onNavigate }: { onNavigate?: (route: any) => void
           </div>
         )}
       </div>
+
+      {/* CARD MODE C: WAYBILL / INVOICE CARD INSIDE TERMINAL */}
+      {activeWaybill && (() => {
+        const waybillActivePassports = activeWaybill.passports.filter(
+          (p) =>
+            (p.status === "IN_STOCK" || p.status === "IN_PRODUCTION") &&
+            Number(p.current_qty) > 0
+        );
+        const activeStoreIds = new Set(waybillActivePassports.map((p) => p.current_store_id));
+        const singleStoreId =
+          activeStoreIds.size === 1 ? waybillActivePassports[0]?.current_store_id : null;
+        const waybillTotalStrings = Object.entries(activeWaybill.totals_by_unit || {}).map(
+          ([u, val]) => formatQty(val, u)
+        );
+
+        return (
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+            <div className="p-4 sm:px-6 sm:py-4 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-slate-50/60">
+              <div className="flex items-center gap-3 flex-wrap">
+                <div className="w-10 h-10 rounded-xl bg-[#8B1D1D] text-white flex items-center justify-center shadow-2xs shrink-0">
+                  <FileText className="w-5 h-5" />
+                </div>
+                <div>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <h2 className="text-lg md:text-xl font-bold font-mono text-slate-900 tracking-tight">
+                      Накладная {activeWaybill.batch_number}
+                    </h2>
+                    <span className="px-2 py-0.5 rounded-lg bg-white border border-slate-200 text-[11px] font-mono text-slate-600">
+                      {activeWaybill.qr_payload}
+                    </span>
+                  </div>
+                  <div className="text-xs text-slate-500 mt-0.5 flex flex-wrap items-center gap-2">
+                    <span>Активных партий: {activeWaybill.active_passports} из {activeWaybill.total_passports}</span>
+                    {waybillTotalStrings.length > 0 && (
+                      <>
+                        <span>•</span>
+                        <span className="font-mono font-bold text-[#8B1D1D]">
+                          {waybillTotalStrings.join(" + ")}
+                        </span>
+                      </>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                {singleStoreId && canOutbound && hasStoreAccess(singleStoreId) && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      navigate(
+                        `/warehouses/${singleStoreId}/dispatch?batch=${encodeURIComponent(activeWaybill.batch_number)}`,
+                        {
+                          state: {
+                            waybillBatchNumber: activeWaybill.batch_number,
+                            waybillPassports: waybillActivePassports,
+                          },
+                        }
+                      )
+                    }
+                    className="h-10 sm:h-9 px-3.5 rounded-xl bg-[#8B1D1D] hover:bg-[#721717] text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer shadow-2xs"
+                  >
+                    <Send className="w-3.5 h-3.5" />
+                    <span>Отправить все</span>
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() =>
+                    navigate(`/waybills/${encodeURIComponent(activeWaybill.batch_number)}`)
+                  }
+                  className="h-10 sm:h-9 px-3.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 hover:text-[#8B1D1D] inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer shadow-2xs"
+                >
+                  <span>Паспорт накладной</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+
+            <div className="divide-y divide-slate-100">
+              {activeWaybill.passports.map((p) => {
+                const pActive =
+                  (p.status === "IN_STOCK" || p.status === "IN_PRODUCTION") &&
+                  Number(p.current_qty) > 0;
+                const pCanProcess = pActive && canProcess && hasStoreAccess(p.current_store_id);
+                const pCanOutbound = pActive && canOutbound && hasStoreAccess(p.current_store_id);
+                const pCanAccept =
+                  p.status === "IN_TRANSIT" &&
+                  canInbound &&
+                  hasStoreAccess(p.pending_target_store_id);
+
+                return (
+                  <div
+                    key={p.id}
+                    className="p-4 sm:px-6 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-slate-50/50 transition-colors"
+                  >
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-mono font-bold text-sm text-[#8B1D1D]">
+                          Партия № {p.passport_code}
+                        </span>
+                        {renderBatchStatusBadge(p.status)}
+                        <span className="font-mono font-bold text-sm text-slate-900">
+                          {formatQty(p.current_qty, p.unit_name)}
+                        </span>
+                      </div>
+                      <div className="text-sm font-semibold text-slate-900">
+                        {p.product_name}{" "}
+                        <span className="text-xs font-normal text-slate-500">
+                          • {p.current_state} • {p.current_store_name}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      {pCanProcess && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            navigate(`/terminal/process/${encodeURIComponent(p.passport_code)}`)
+                          }
+                          className="h-9 px-3 rounded-xl bg-purple-700 hover:bg-purple-800 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <ChefHat className="w-3.5 h-3.5" />
+                          <span>Переработка</span>
+                        </button>
+                      )}
+
+                      {pCanOutbound && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            navigate(
+                              `/warehouses/${p.current_store_id}/dispatch?passport=${encodeURIComponent(p.passport_code)}`,
+                              {
+                                state: {
+                                  singlePassport: p,
+                                  waybillBatchNumber: activeWaybill.batch_number,
+                                  storeName: p.current_store_name,
+                                },
+                              }
+                            )
+                          }
+                          className="h-9 px-3 rounded-xl bg-slate-900 hover:bg-black text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <Send className="w-3.5 h-3.5" />
+                          <span>Отправить</span>
+                        </button>
+                      )}
+
+                      {pCanAccept && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            navigate(`/terminal/receive?passportId=${encodeURIComponent(p.id)}`)
+                          }
+                          className="h-9 px-3 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <ArrowDownToLine className="w-3.5 h-3.5" />
+                          <span>Принять</span>
+                        </button>
+                      )}
+
+                      <button
+                        type="button"
+                        onClick={() =>
+                          navigate(`/passports/${encodeURIComponent(p.passport_code)}`)
+                        }
+                        className="h-9 px-3 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <span>Паспорт</span>
+                        <ArrowRight className="w-3 h-3" />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        );
+      })()}
 
       {/* CARD MODE A: SPECIFIC BATCH CARD INSIDE TERMINAL */}
       {activePassport && (

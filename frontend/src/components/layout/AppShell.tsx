@@ -117,7 +117,11 @@ export function AppShell({ activeRoute, onNavigate, children }: AppShellProps) {
   const currentPath = location.pathname.toLowerCase();
   let resolvedRoute: AppRoute = "terminal";
   if (currentPath.startsWith("/pending")) resolvedRoute = "pending";
-  else if (currentPath.startsWith("/warehouses") || currentPath.startsWith("/passports")) resolvedRoute = "warehouses";
+  else if (
+    currentPath.startsWith("/warehouses") ||
+    currentPath.startsWith("/passports") ||
+    currentPath.startsWith("/waybills")
+  ) resolvedRoute = "warehouses";
   else if (currentPath.startsWith("/movements")) resolvedRoute = "movements";
   else if (
     currentPath.startsWith("/directory") ||

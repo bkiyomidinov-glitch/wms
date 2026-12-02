@@ -481,6 +481,39 @@ export interface AcceptReceiptBatchResult {
   accepted_count: number;
 }
 
+export interface BatchNumberCheckResult {
+  exists: boolean;
+  batch_number: string;
+  exact_matches_count: number;
+  active_matches_count: number;
+  stores: string[];
+  products: string[];
+  latest_production_date?: string | null;
+}
+
+export interface WaybillStoreBrief {
+  store_id: string;
+  store_name: string;
+  store_type: string;
+  active_count: number;
+}
+
+export interface WaybillPassportRead {
+  batch_number: string;
+  qr_payload: string;
+  total_passports: number;
+  active_passports: number;
+  in_transit_passports: number;
+  totals_by_unit: Record<string, number>;
+  stores: WaybillStoreBrief[];
+  suppliers: string[];
+  states: string[];
+  responsibles: string[];
+  production_dates: string[];
+  passports: PassportRead[];
+  events: PassportEventRead[];
+}
+
 export interface PassportGenealogyNode {
   id: string;
   passport_code: string;

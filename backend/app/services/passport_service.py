@@ -22,6 +22,7 @@ from app.services.production.common import (
 )
 from app.services.production.processing_service import process_boning, process_passport
 from app.services.production.receipt_service import (
+    check_batch_number_exists,
     create_initial_receipt,
     create_initial_receipt_batch,
     generate_next_root_code,
@@ -31,6 +32,7 @@ from app.services.production.stock_query_service import (
     get_movements_feed,
     get_store_passport_inventory_summary,
     get_stores_overview_summary,
+    get_waybill_passport,
     list_all_passport_events,
 )
 from app.services.production.transfer_service import (
@@ -63,6 +65,7 @@ __all__ = [
     "search_passport",
     "search_active_passports",
     "generate_next_root_code",
+    "check_batch_number_exists",
     "create_initial_receipt",
     "create_initial_receipt_batch",
     "dispatch_passport",
@@ -76,6 +79,7 @@ __all__ = [
     "process_boning",
     "get_stores_overview_summary",
     "get_store_passport_inventory_summary",
+    "get_waybill_passport",
     "get_movements_feed",
     "get_genealogy_tree",
     "list_all_passport_events",

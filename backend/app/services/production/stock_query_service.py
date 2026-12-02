@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import uuid
+from datetime import date
 from decimal import Decimal
 from typing import Any
 
@@ -9,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.core.exceptions import NotFoundError, PermissionDeniedError
-from app.domain.enums import PassportStatus, UserRole
+from app.domain.enums import PassportEventType, PassportStatus, UserRole
 from app.models.passport import Passport, PassportEvent, ProcessingAct
 from app.models.product import Product
 from app.models.store import Store
@@ -21,6 +22,8 @@ from app.schemas.passport import (
     PassportRead,
     StorePassportAggregatedProduct,
     StorePassportInventorySummary,
+    WaybillPassportRead,
+    WaybillStoreBrief,
 )
 from app.services.production.common import (
     get_accessible_store_ids,
@@ -566,3 +569,142 @@ async def list_all_passport_events(
     res = await db.execute(stmt)
     events = res.scalars().all()
     return [serialize_event(ev) for ev in events]
+
+
+async def get_waybill_passport(
+    db: AsyncSession, *, actor: User, batch_number: str
+) -> WaybillPassportRead:
+    """Формирует агрегированный паспорт накладной (все партии, остатки, склады и история) с учетом изоляции складов."""
+    clean = batch_number.strip()
+    upper = clean.upper()
+    if upper.startswith("DOC:"):
+        clean = clean[4:].strip()
+    elif upper.startswith("WB:"):
+        clean = clean[3:].strip()
+
+    if not clean:
+        raise NotFoundError("Накладная не указана")
+
+    variants = list({clean, clean.lower(), clean.upper(), clean.capitalize()})
+    stmt = (
+        select(Passport)
+        .where(
+            or_(
+                func.lower(func.trim(Passport.batch_number)) == clean.lower(),
+                func.trim(Passport.batch_number).in_(variants),
+            )
+        )
+        .options(
+            selectinload(Passport.parent_passport),
+            selectinload(Passport.product).selectinload(Product.base_unit),
+            selectinload(Passport.current_store),
+            selectinload(Passport.pending_target_store),
+            selectinload(Passport.events),
+            selectinload(Passport.processing_act).selectinload(ProcessingAct.store),
+            selectinload(Passport.processing_act).selectinload(ProcessingAct.target_store),
+            selectinload(Passport.processing_act).selectinload(ProcessingAct.performed_by),
+            selectinload(Passport.dispatch_group),
+        )
+        .order_by(Passport.created_at.desc())
+    )
+    all_matches = list((await db.execute(stmt)).scalars().all())
+    visible_passports = [
+        p
+        for p in all_matches
+        if actor.has_store_access(p.current_store_id)
+        or (p.pending_target_store_id and actor.has_store_access(p.pending_target_store_id))
+    ]
+    if not visible_passports:
+        raise NotFoundError(f"Накладная «{clean}» не найдена")
+
+    canonical_batch = visible_passports[0].batch_number
+    status_priority = {
+        PassportStatus.IN_STOCK.value: 0,
+        PassportStatus.IN_PRODUCTION.value: 1,
+        PassportStatus.IN_TRANSIT.value: 2,
+    }
+    visible_passports.sort(
+        key=lambda p: (
+            status_priority.get(p.status, 3),
+            p.passport_code,
+        )
+    )
+
+    totals_by_unit: dict[str, Decimal] = {}
+    stores_map: dict[uuid.UUID, WaybillStoreBrief] = {}
+    suppliers: list[str] = []
+    seen_suppliers: set[str] = set()
+    states: list[str] = []
+    seen_states: set[str] = set()
+    responsibles: list[str] = []
+    seen_responsibles: set[str] = set()
+    prod_dates: set[date] = set()
+
+    active_count = 0
+    in_transit_count = 0
+    all_events_map: dict[uuid.UUID, PassportEvent] = {}
+
+    for p in visible_passports:
+        is_active = (
+            p.status in (PassportStatus.IN_STOCK.value, PassportStatus.IN_PRODUCTION.value)
+            and p.current_qty > Decimal("0.000")
+        )
+        if is_active:
+            active_count += 1
+            unit = p.product.base_unit.name if (p.product and p.product.base_unit) else "кг"
+            totals_by_unit[unit] = totals_by_unit.get(unit, Decimal("0.000")) + p.current_qty
+            if p.current_state and p.current_state not in seen_states:
+                seen_states.add(p.current_state)
+                states.append(p.current_state)
+        elif p.status == PassportStatus.IN_TRANSIT.value:
+            in_transit_count += 1
+
+        if p.current_store:
+            if p.current_store.id not in stores_map:
+                stores_map[p.current_store.id] = WaybillStoreBrief(
+                    store_id=p.current_store.id,
+                    store_name=p.current_store.name,
+                    store_type=p.current_store.store_type,
+                    active_count=0,
+                )
+            if is_active:
+                stores_map[p.current_store.id].active_count += 1
+
+        if p.current_storage_responsible and p.current_storage_responsible not in seen_responsibles:
+            seen_responsibles.add(p.current_storage_responsible)
+            responsibles.append(p.current_storage_responsible)
+
+        if p.production_date:
+            prod_dates.add(p.production_date)
+
+        for ev in p.events or []:
+            all_events_map[ev.id] = ev
+            if (
+                ev.event_type == PassportEventType.INITIAL_RECEIPT.value
+                and ev.from_location_name
+                and ev.from_location_name not in seen_suppliers
+            ):
+                seen_suppliers.add(ev.from_location_name)
+                suppliers.append(ev.from_location_name)
+
+    sorted_events = sorted(
+        all_events_map.values(),
+        key=lambda ev: ev.registered_at,
+        reverse=True,
+    )
+
+    return WaybillPassportRead(
+        batch_number=canonical_batch,
+        qr_payload=f"DOC:{canonical_batch}",
+        total_passports=len(visible_passports),
+        active_passports=active_count,
+        in_transit_passports=in_transit_count,
+        totals_by_unit=totals_by_unit,
+        stores=list(stores_map.values()),
+        suppliers=suppliers,
+        states=states,
+        responsibles=responsibles,
+        production_dates=sorted(prod_dates),
+        passports=[serialize_passport(p) for p in visible_passports],
+        events=[serialize_event(ev) for ev in sorted_events],
+    )

@@ -490,9 +490,13 @@ export function PassportDetailPage() {
 
                   <div className="p-3 bg-slate-50/70 border border-slate-200/80 rounded-xl flex flex-wrap items-center justify-between gap-2">
                     <span className="text-slate-500">5. Номер партии:</span>
-                    <span className="font-semibold text-slate-900 font-mono">
+                    <Link
+                      to={`/waybills/${encodeURIComponent(passport.batch_number)}`}
+                      className="font-semibold text-[#8B1D1D] hover:underline font-mono"
+                      title="Открыть паспорт накладной"
+                    >
                       {passport.batch_number}
-                    </span>
+                    </Link>
                   </div>
 
                   <div className="p-3 bg-slate-50/70 border border-slate-200/80 rounded-xl flex flex-wrap items-center justify-between gap-2">
