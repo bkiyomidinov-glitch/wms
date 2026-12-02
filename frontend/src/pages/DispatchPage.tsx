@@ -9,6 +9,9 @@ import {
   Check,
   CheckCircle2,
   CheckSquare,
+  ChevronDown,
+  ChevronRight,
+  Clock,
   Eye,
   GitBranch,
   Layers,
@@ -33,6 +36,7 @@ import {
   blockNonIntegerKeys,
   cn,
   formatDecimalInput,
+  formatDushanbeDateTime,
   formatProductionDate,
   formatQty,
 } from "@/lib/utils";
@@ -196,20 +200,14 @@ export function DispatchPage() {
     [allDestinationStores, fromStoreId]
   );
 
-  useEffect(() => {
-    if (activeMode !== "multi" || multiTargetStores.length === 0) return;
-    if (toStoreId && multiTargetStores.some((s) => s.id === toStoreId)) return;
+  const [expandedProducts, setExpandedProducts] = useState<Record<string, boolean>>({});
 
-    let defTarget: Store | undefined;
-    if (fromStore?.store_type === "SSP_RAW") {
-      defTarget = multiTargetStores.find((s) => s.store_type === "INTERMEDIATE_WAREHOUSE");
-    } else if (fromStore?.store_type === "INTERMEDIATE_WAREHOUSE") {
-      defTarget = multiTargetStores.find((s) => s.store_type === "PRODUCTION");
-    } else if (fromStore?.store_type === "PRODUCTION") {
-      defTarget = multiTargetStores.find((s) => s.store_type === "FGS_WAREHOUSE");
+  useEffect(() => {
+    if (activeMode !== "multi") return;
+    if (toStoreId && !multiTargetStores.some((s) => s.id === toStoreId)) {
+      setToStoreId("");
     }
-    setToStoreId((defTarget || multiTargetStores[0]).id);
-  }, [activeMode, multiTargetStores, toStoreId, fromStore?.store_type]);
+  }, [activeMode, multiTargetStores, toStoreId]);
 
   const { data: activeBatches = [], isFetching: searching } = useQuery<PassportRead[]>({
     queryKey: ["passports", "search-active", fromStoreId, debouncedQuery],
