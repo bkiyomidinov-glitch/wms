@@ -9,6 +9,7 @@ import {
   CheckCircle2,
   CheckSquare,
   ChevronRight,
+  Clock,
   Eye,
   FileText,
   Package,
@@ -26,6 +27,7 @@ import {
   blockNonIntegerKeys,
   cn,
   formatDecimalInput,
+  formatDushanbeDateTime,
   formatProductionDate,
   formatQty,
 } from "@/lib/utils";
@@ -800,6 +802,13 @@ export function WarehouseDispatchPage() {
                 </div>
               </div>
 
+              <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs sm:text-sm">
+                <span className="text-slate-600 font-medium">Общий объём отправки:</span>
+                <span className="font-mono font-extrabold text-[#8B1D1D]">
+                  {singleValid ? formatQty(singleNumQty, activeSinglePassport.unit_name) : "0"}
+                </span>
+              </div>
+
               <button
                 type="submit"
                 disabled={
@@ -818,7 +827,7 @@ export function WarehouseDispatchPage() {
                 ) : (
                   <>
                     <Send className="w-5 h-5" />
-                    Отправить ({singleValid ? formatQty(singleNumQty, activeSinglePassport.unit_name) : "0"})
+                    Отправить
                   </>
                 )}
               </button>
@@ -958,6 +967,13 @@ export function WarehouseDispatchPage() {
                           <div className="text-sm font-semibold text-slate-800 break-words mt-0.5">
                             {passport.product_name}
                           </div>
+                          <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-slate-500 mt-1">
+                            <span className="inline-flex items-center gap-1 font-mono text-slate-700">
+                              <Clock className="w-3 h-3 text-slate-400 shrink-0" />
+                              {formatDushanbeDateTime(passport.arrived_at_store_at || passport.created_at)}
+                            </span>
+                            <span>Выработка: {formatProductionDate(passport.production_date)}</span>
+                          </div>
                         </div>
                       </div>
                     </div>
@@ -1042,6 +1058,15 @@ export function WarehouseDispatchPage() {
               </div>
             </div>
 
+            <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs sm:text-sm">
+              <span className="text-slate-600 font-medium">
+                Общий объём отправки ({includedRows.length} поз.):
+              </span>
+              <span className="font-mono font-extrabold text-[#8B1D1D]">
+                {waybillTotalByUnit.length > 0 ? waybillTotalByUnit.join(" + ") : "0"}
+              </span>
+            </div>
+
             <button
               type="submit"
               disabled={
@@ -1060,8 +1085,7 @@ export function WarehouseDispatchPage() {
               ) : (
                 <>
                   <Send className="w-5 h-5" />
-                  Отправить ({includedRows.length})
-                  {waybillTotalByUnit.length > 0 ? ` • ${waybillTotalByUnit.join(" + ")}` : ""}
+                  Отправить
                 </>
               )}
             </button>
